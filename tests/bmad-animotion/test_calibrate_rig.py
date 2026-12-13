@@ -10,15 +10,20 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import calibrate_rig  # noqa: E402
+try:
+    from PIL import Image
+    import calibrate_rig  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires pillow")
 class TestCalibrateRig(unittest.TestCase):
     def test_solve_two_bone_ik_reaches_target_length(self) -> None:
         t1, t2, jx, jy = calibrate_rig.solve_two_bone_ik(0.0, 0.0, 0.0, 120.0, 80.0, 80.0, bend_dir=1)

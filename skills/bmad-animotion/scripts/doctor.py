@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
 """
 Preflight doctor, hardware auto-optimizer, modular pack installer, and provider configurator
@@ -43,6 +43,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+import frontmatter  # noqa: E402
 from _env import (  # noqa: E402
     SKILL_ROOT,
     ConfigError,
@@ -250,6 +251,71 @@ def detect_installed_versions(hf_version_str: str | None, venv_info: dict[str, A
     return versions
 
 
+def inspect_project_state(project_dir: pathlib.Path) -> dict[str, Any]:
+    """Deterministically inspect a film project folder for resume state and brief.md frontmatter."""
+    proj = project_dir.expanduser().resolve()
+    brief_path = proj / "brief.md"
+    script_path = proj / "script.md"
+    sets_path = proj / "assets" / "sets" / "sets.json"
+    timeline_path = proj / "audio" / "timeline.json"
+    chapters_dir = proj / "comp" / "chapters"
+    qa_dir = proj / "qa"
+
+    brief_meta: dict[str, Any] = {}
+    brief_error: str | None = None
+    if brief_path.is_file():
+        try:
+            block, _ = frontmatter.split(brief_path.read_text(encoding="utf-8"))
+            brief_meta = frontmatter.load(block, typed=True)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            brief_error = str(exc)
+
+    sets_populated = False
+    if sets_path.is_file():
+        try:
+            sets_data = json.loads(sets_path.read_text(encoding="utf-8"))
+            sets_populated = bool(isinstance(sets_data, dict) and sets_data)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            sets_populated = False
+
+    chapter_dirs = sorted(p.name for p in chapters_dir.iterdir() if p.is_dir()) if chapters_dir.is_dir() else []
+    qa_files = sorted(p.name for p in qa_dir.iterdir() if p.is_file()) if qa_dir.is_dir() else []
+    artifacts = {
+        "brief_md": brief_path.is_file(),
+        "script_md": script_path.is_file(),
+        "sets_json": sets_path.is_file(),
+        "sets_populated": sets_populated,
+        "timeline_json": timeline_path.is_file(),
+        "chapters": chapter_dirs,
+        "qa_files": qa_files,
+    }
+    exists = any((artifacts["brief_md"], artifacts["script_md"], artifacts["sets_json"], artifacts["timeline_json"], bool(chapter_dirs)))
+
+    if not exists:
+        active_gate = "new"
+    elif "qa_report.md" in qa_files:
+        active_gate = "render_qa"
+    elif chapter_dirs:
+        active_gate = "production"
+    elif artifacts["timeline_json"]:
+        active_gate = "production"
+    elif sets_populated:
+        active_gate = "audio"
+    elif artifacts["brief_md"] or artifacts["script_md"]:
+        active_gate = "foundry"
+    else:
+        active_gate = "ideation"
+
+    return {
+        "project_dir": str(proj),
+        "exists": exists,
+        "active_gate": active_gate,
+        "brief_frontmatter": brief_meta,
+        "brief_error": brief_error,
+        "artifacts": artifacts,
+    }
+
+
 def diff_version_changes(previous: dict[str, Any], current: dict[str, str]) -> list[dict[str, str]]:
     changes: list[dict[str, str]] = []
     for tool, cur in sorted(current.items()):
@@ -440,6 +506,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Sound-effects / ambient foley source (`local-ai` uses AudioLDM2 via --pack audio-fx).",
     )
     ap.add_argument("--default-fps", type=int, choices=(24, 30, 60), default=0, help="Persist default project FPS.")
+    ap.add_argument(
+        "--project",
+        default="",
+        help="Optional film project directory to inspect for brief.md frontmatter, artifacts, and active gate.",
+    )
     ap.add_argument(
         "--check-updates",
         action="store_true",
@@ -739,6 +810,8 @@ def main(argv: list[str] | None = None) -> int:
         "update_check_errors": update_check_errors,
         "checks": checks,
     }
+    if args.project:
+        report["project_state"] = inspect_project_state(pathlib.Path(args.project))
 
     if args.json:
         print(json.dumps(report, indent=2))

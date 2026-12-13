@@ -189,7 +189,8 @@ def place_diffusers_pipeline(pipe: Any, device: str, torch_mod: Any, low_vram_gb
     if device == "cuda" and torch_mod.cuda.is_available():
         try:
             vram_gb = torch_mod.cuda.get_device_properties(0).total_memory / (1024**3)
-        except Exception:
+        except (RuntimeError, OSError, AttributeError, ValueError) as exc:
+            print(f"[animotion:cuda] Could not probe GPU VRAM ({exc}); falling back to pipe.to('cuda')", file=sys.stderr)
             vram_gb = 0.0
         if vram_gb and vram_gb <= low_vram_gb:
             if hasattr(pipe, "enable_attention_slicing"):
@@ -198,8 +199,11 @@ def place_diffusers_pipeline(pipe: Any, device: str, torch_mod: Any, low_vram_gb
                 try:
                     pipe.enable_model_cpu_offload()
                     return pipe
-                except Exception:
-                    pass
+                except (RuntimeError, OSError, ImportError, AttributeError, ValueError) as exc:
+                    print(
+                        f"[animotion:cuda] Low-VRAM CPU offload unavailable ({exc}); falling back to pipe.to('cuda')",
+                        file=sys.stderr,
+                    )
     return pipe.to(device)
 
 

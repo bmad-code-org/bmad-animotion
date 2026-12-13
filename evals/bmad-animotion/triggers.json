@@ -78,5 +78,13 @@
   {
     "query": "Build a new BMad skill with Smithy and package it into a bmod module",
     "should_trigger": false
+  },
+  {
+    "query": "Help me brainstorm ten product positioning ideas and feature names for our SaaS app",
+    "should_trigger": false
+  },
+  {
+    "query": "Run a SCAMPER brainstorming session to generate creative ways to improve customer onboarding",
+    "should_trigger": false
   }
 ]

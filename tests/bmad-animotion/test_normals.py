@@ -11,16 +11,22 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-import numpy as np
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import normals  # noqa: E402
+try:
+    import cv2  # noqa: F401
+    import numpy as np
+    from PIL import Image
+    import normals  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires opencv-python-headless, numpy, and pillow")
 class TestNormals(unittest.TestCase):
     def test_depth_grad_normals_preserves_shape_and_unit_z_on_flat_plate(self) -> None:
         rgb = Image.new("RGB", (64, 64), (128, 128, 128))

@@ -39,9 +39,18 @@ class TestSyncChapters(unittest.TestCase):
             res = json.loads(out.getvalue())
             self.assertTrue(res["ok"])
             html_path = proj / "comp" / "chapters" / "ch01_open" / "index.html"
-            self.assertIn('data-duration="12.5000"', html_path.read_text(encoding="utf-8"))
+            html_content = html_path.read_text(encoding="utf-8")
+            self.assertIn('data-duration="12.5000"', html_content)
+            self.assertNotIn("cdn.jsdelivr.net", html_content)
+            self.assertIn("../../shared/gsap.min.js", html_content)
+            self.assertFalse(res["gsap_local"])
             self.assertTrue((proj / "comp" / "chapters" / "ch01_open" / "data" / "timeline.json").is_file())
             self.assertTrue((proj / "comp" / "chapters" / "ch01_open" / "data" / "detached_rigs.json").is_file())
+
+            # Local node_modules/gsap is copied into comp/shared/gsap.min.js for offline renders.
+            nm_gsap = proj / "node_modules" / "gsap" / "dist" / "gsap.min.js"
+            nm_gsap.parent.mkdir(parents=True, exist_ok=True)
+            nm_gsap.write_text("/* local gsap */\n", encoding="utf-8")
 
             # Voice swap changes duration -> resync updates existing HTML in place.
             tl["chapters"][0]["duration"] = 15.25
@@ -51,6 +60,9 @@ class TestSyncChapters(unittest.TestCase):
             with redirect_stdout(out2):
                 rc2 = sync_chapters.main(["--project", str(proj)])
             self.assertEqual(rc2, 0)
+            res2 = json.loads(out2.getvalue())
+            self.assertTrue(res2["gsap_local"])
+            self.assertTrue((proj / "comp" / "shared" / "gsap.min.js").is_file())
             html_updated = html_path.read_text(encoding="utf-8")
             self.assertIn('data-duration="15.2500"', html_updated)
             self.assertIn('data-fps="30"', html_updated)

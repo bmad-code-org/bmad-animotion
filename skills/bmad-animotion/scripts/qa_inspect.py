@@ -262,8 +262,9 @@ def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Pat
         if cand.is_file():
             return cand
         raise FileNotFoundError(f"Snapshot frame not found: {cand}")
-    ts = float(item["ts"])
-    patterns = (
+    ts = float(item["local_ts"]) if "local_ts" in item else float(item["ts"])
+    ch = str(item.get("chapter") or "").strip()
+    base_patterns = (
         f"t_{ts:.3f}.png",
         f"t_{ts:.2f}.png",
         f"t_{ts:.3f}.jpg",
@@ -271,12 +272,20 @@ def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Pat
         f"{ts:.3f}s.png",
         f"{ts:.2f}s.png",
     )
-    for pat in patterns:
-        cand = frames_dir / pat
+    candidates: list[pathlib.Path] = []
+    if ch:
+        for pat in base_patterns:
+            candidates.append(frames_dir / ch / pat)
+            candidates.append(frames_dir / f"{ch}_{pat}")
+    for pat in base_patterns:
+        candidates.append(frames_dir / pat)
+    for cand in candidates:
         if cand.is_file():
             return cand
+    scope = f"chapter={ch} local_ts={ts}" if ch else f"ts={ts}"
     raise FileNotFoundError(
-        f"No snapshot frame matching ts={ts} in {frames_dir} (set explicit 'frame' key or name files `t_<ts:.2f>.png`)"
+        f"No snapshot frame matching {scope} in {frames_dir} "
+        "(set explicit 'frame' key or name files `<chapter>/t_<local_ts:.2f>.png` or `t_<ts:.2f>.png`)"
     )
 
 
@@ -288,10 +297,19 @@ def _run_manifest_with_loader(
     save_singles: bool = False,
     upscale: float = 1.0,
 ) -> list[str]:
+    wide_items = spec.get("wide_samples", [])
+    crops_items = spec.get("crops", [])
+    if save_singles and not crops_items:
+        raise SystemExit(
+            "Manifest has an empty 'crops' list; add tight crop boxes (`{label, group, ts|local_ts, box}`) "
+            "before running --save-singles."
+        )
+    if not wide_items and not crops_items:
+        raise SystemExit("Manifest has neither 'wide_samples' nor 'crops'; nothing to audit.")
+
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
 
-    wide_items = spec.get("wide_samples", [])
     if wide_items:
         chunk = 6
         for part_idx in range(0, len(wide_items), chunk):
@@ -311,7 +329,7 @@ def _run_manifest_with_loader(
     if save_singles:
         singles_dir.mkdir(parents=True, exist_ok=True)
 
-    for idx, item in enumerate(spec.get("crops", [])):
+    for idx, item in enumerate(crops_items):
         grp = item.get("group", "crops")
         fr = load_frame(item)
         x, y, w, h = [int(v) for v in item["box"]]
@@ -343,6 +361,9 @@ def _run_manifest_with_loader(
             dst = out_dir / f"{grp}_1to1{suffix}.jpg"
             save_grid(batch, dst, cols=min(2, len(batch)))
             written.append(str(dst))
+
+    if not written:
+        raise SystemExit("Manifest produced zero QA images; add 'wide_samples' or 'crops' entries.")
 
     return written
 

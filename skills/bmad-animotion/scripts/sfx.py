@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = [
-#   "numpy>=1.26",
-#   "soundfile>=0.12",
-#   "torch>=2.2",
-#   "diffusers>=0.29",
-#   "transformers>=4.40",
-#   "accelerate>=0.30",
-#   "scipy>=1.11",
-# ]
+# dependencies = []
 # ///
+# Uses the managed 2d-tools/.venv via ensure_venv_python(); install with doctor.py --install --pack audio-fx.
 """
 Local AI SFX & ambient room-bed generator for `bmad-animotion` using AudioLDM2 (`cvssp/audioldm2`).
 
@@ -40,8 +33,20 @@ if _SCRIPTS_DIR not in sys.path:
 
 from _env import SKILL_ROOT, ensure_venv_python, place_diffusers_pipeline, resolve_hf_cache  # noqa: E402
 
-import numpy as np  # noqa: E402
-import soundfile as sf  # noqa: E402
+try:
+    import numpy as np  # noqa: E402
+    import soundfile as sf  # noqa: E402
+except ImportError:  # pragma: no cover - deferred until ensure_venv_python() re-execs inside 2d-tools/.venv
+    np = None  # type: ignore[assignment]
+    sf = None  # type: ignore[assignment]
+
+
+def _require_deps() -> None:
+    if np is None or sf is None:
+        raise SystemExit(
+            'Missing 2d-tools audio dependencies (numpy, soundfile). '
+            f'Install core/audio-fx packs via `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack core,audio-fx`.'
+        )
 
 SR_OUT = 48000
 
@@ -124,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             f'Install the optional pack with `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack audio-fx`, '
             "or drop royalty-free 48 kHz WAVs directly into `audio/sfx/`."
         )
+    _require_deps()
 
     import torch
 

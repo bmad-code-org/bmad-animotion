@@ -9,15 +9,20 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import calibrate_set  # noqa: E402
+try:
+    from PIL import Image
+    import calibrate_set  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires pillow")
 class TestCalibrateSet(unittest.TestCase):
     def test_project_plate_point_identity_at_unit_zoom_and_zero_parallax(self) -> None:
         x, y = calibrate_set.project_plate_point(960, 540, 0.54, zoom=1.0, px=0.0, py=0.0)

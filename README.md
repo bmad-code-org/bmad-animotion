@@ -160,7 +160,7 @@ Production flows cleanly from creative ideation through hard quality gates so de
 2. **Setup & Project Scaffold:** Hardware profiling via `doctor.py`, one-time creative provider selection, and folder/runtime scaffolding via `init_project.py` (returning sessions resume from `brief.md`).
 3. **Foundry Gate (Sets, Rigs & Audio):** Build reusable multi-plane sets with depth maps, clean-plated animated slots, optional surface normal maps, detached replacement-head character rigs, articulated mechanisms, and audio-first timing stems. Verify every asset in isolation with `measure_alpha.py`, `calibrate_set.py`, `calibrate_rig.py --mode detached|bones`, `preview_rig.py`, and `qa_audio.py` before writing scenes.
 4. **Production & Pre-Render Snapshot Gate (Gate A):** Write per-chapter blocking plans, sync HTML/data manifests via `sync_chapters.py`, pass `hyperframes check`, sample active viseme/blink timestamps via `sample_qa_timestamps.py`, and inspect standalone 2x zoomed crops of `hyperframes snapshot` frames via `qa_inspect.py --frames-dir --save-singles --upscale 2` before rendering video.
-5. **Parallel Render & Final MP4 QA Gate (Gate B):** Render chapters concurrently with `render_chapters.py`, master unified broadcast audio (`-14.0 LUFS` default or custom `--target-lufs`, `<= -1.0 dBTP`, `0.000s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py --mp4 --save-singles --upscale 2`.
+5. **Parallel Render & Final MP4 QA Gate (Gate B):** Render chapters concurrently with `render_chapters.py`, master unified broadcast audio (`-14.0 LUFS` default or custom `--target-lufs`, `<= -1.0 dBTP`, `<= 0.05s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py --mp4 --save-singles --upscale 2`.
 
 ## Craft and Atmosphere Tiers
 
@@ -208,7 +208,7 @@ All skill instructions, BMad module metadata, references, scripts, and GPU runti
 
 | Path | Role |
 | --- | --- |
-| [SKILL.md](skills/bmad-animotion/SKILL.md) | Annie's persona, preflight/resume check, craft tiers, and workflow routing. |
+| [SKILL.md](skills/bmad-animotion/SKILL.md) & [customize.toml](skills/bmad-animotion/customize.toml) | Annie's persona, BMad customization defaults (`[agent]` / `[workflow]`), conventions, open-toolbox rule, and route map. |
 | [bmod.toml](skills/bmad-animotion/bmod.toml), [help/](skills/bmad-animotion/help/), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata: discovery, topic help docs (`help/*.md` + `routing.toml`), update checks, and Annie's party-mode roster entry (inert for standalone installs). |
 | [references/ideation-and-lookdev.md](skills/bmad-animotion/references/ideation-and-lookdev.md) | Adaptive creative ideation, Visual Bible (`brief.md`), beat outlines/storyboards, and master Character Reference Sheets & location look-dev. |
 | [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, articulated parts, clean-plating, alpha measurement, and Foundry calibration gates. |
@@ -217,7 +217,7 @@ All skill instructions, BMad module metadata, references, scripts, and GPU runti
 | [references/hyperframes-and-pitfalls.md](skills/bmad-animotion/references/hyperframes-and-pitfalls.md) | Blocking laws, HyperFrames determinism, 2.5D overlay lock, and Two-Stage Visual QA (Gate A snapshots + Gate B MP4). |
 | [scripts/](skills/bmad-animotion/scripts/) | PEP 723 CLI tools: `doctor.py`, `init_project.py`, `segment.py`, `depth.py`, `cleanplate.py`, `normals.py`, `measure_alpha.py`, `extract_face_pack.py`, `build_audio.py`, `sfx.py`, `calibrate_set.py`, `calibrate_rig.py`, `preview_rig.py`, `sync_chapters.py`, `sample_qa_timestamps.py`, `render_chapters.py`, `qa_audio.py`, `qa_inspect.py`. |
 | [assets/](skills/bmad-animotion/assets/) | Seek-safe drop-in ESM runtime modules copied into `comp/shared/`: `webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, and `rigs.js`. |
-| [tests/bmad-animotion/](tests/bmad-animotion/) & [evals/triggers.json](evals/triggers.json) | `unittest` script test suite and trigger evaluation cases. |
+| [tests/bmad-animotion/](tests/bmad-animotion/) & [evals/bmad-animotion/triggers.json](evals/bmad-animotion/triggers.json) | `unittest` script test suite and trigger evaluation cases. |
 
 ## Community
 

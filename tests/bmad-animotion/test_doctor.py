@@ -156,6 +156,21 @@ class TestDoctor(unittest.TestCase):
             self.assertIn("auto", torch_cmds[0])
             self.assertIn("torch", torch_cmds[0])
 
+    def test_inspect_project_state_parses_brief_frontmatter_and_active_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td)
+            (proj / "brief.md").write_text(
+                "---\ntitle: Sample Film\ncraft_tier: cinematic\nfps: 24\ntarget_lufs: -16.0\n---\n\n# Brief\n",
+                encoding="utf-8",
+            )
+            (proj / "assets" / "sets").mkdir(parents=True)
+            (proj / "assets" / "sets" / "sets.json").write_text('{"studio": {"planes": []}}\n', encoding="utf-8")
+            state = doctor.inspect_project_state(proj)
+            self.assertTrue(state["exists"])
+            self.assertEqual(state["active_gate"], "audio")
+            self.assertEqual(state["brief_frontmatter"]["craft_tier"], "cinematic")
+            self.assertEqual(state["brief_frontmatter"]["fps"], 24)
+
 
 if __name__ == "__main__":
     unittest.main()

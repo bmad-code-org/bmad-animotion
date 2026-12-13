@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9", "pillow>=10.0", "torch>=2.2"]
+# dependencies = []
 # ///
+# Uses the managed 2d-tools/.venv via ensure_venv_python(); install with doctor.py --install --pack core.
 """
 Local tangent-space RGB normal map generator for dynamic 2D lighting in `assets/webgl-25d.js`.
 
@@ -29,11 +30,24 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import ensure_venv_python, place_diffusers_pipeline, resolve_hf_cache  # noqa: E402
+from _env import SKILL_ROOT, ensure_venv_python, place_diffusers_pipeline, resolve_hf_cache  # noqa: E402
 
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+try:
+    import cv2  # noqa: E402
+    import numpy as np  # noqa: E402
+    from PIL import Image  # noqa: E402
+except ImportError:  # pragma: no cover - deferred until ensure_venv_python() re-execs inside 2d-tools/.venv
+    cv2 = None  # type: ignore[assignment]
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
+
+
+def _require_deps() -> None:
+    if cv2 is None or np is None or Image is None:
+        raise SystemExit(
+            'Missing 2d-tools vision dependencies (cv2, numpy, pillow). '
+            f'Install core pack via `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack core`.'
+        )
 
 
 def _find_marigold_snapshot() -> pathlib.Path | None:
@@ -146,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     ensure_venv_python()
+    _require_deps()
     os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
 
     src_path = pathlib.Path(args.input)

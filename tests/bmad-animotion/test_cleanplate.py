@@ -11,16 +11,22 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-import numpy as np
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import cleanplate  # noqa: E402
+try:
+    import cv2  # noqa: F401
+    import numpy as np
+    from PIL import Image
+    import cleanplate  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires opencv-python-headless, numpy, and pillow")
 class TestCleanplate(unittest.TestCase):
     def test_build_mask_respects_boxes_and_max_y(self) -> None:
         mask = cleanplate.build_mask(100, 100, None, "10,10,30,50", "", dilate_px=0, max_y=40)

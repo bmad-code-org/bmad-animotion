@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = [
-#   "numpy>=1.26",
-#   "opencv-python-headless>=4.9",
-#   "pillow>=10.0",
-#   "torch>=2.2",
-#   "transformers>=4.40",
-#   "safetensors>=0.4",
-#   "timm>=1.0",
-#   "einops>=0.7",
-#   "kornia>=0.7",
-# ]
+# dependencies = []
 # ///
+# Uses the managed 2d-tools/.venv via ensure_venv_python(); install with doctor.py --install --pack core.
 """
 Local background removal, 2x2 / 3x3 sprite / exploded-bone slicing, and replacement-head ECC locking.
 
@@ -45,9 +36,22 @@ if _SCRIPTS_DIR not in sys.path:
 
 from _env import SKILL_ROOT, ensure_venv_python, resolve_hf_cache  # noqa: E402
 
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+try:
+    import cv2  # noqa: E402
+    import numpy as np  # noqa: E402
+    from PIL import Image  # noqa: E402
+except ImportError:  # pragma: no cover - deferred until ensure_venv_python() re-execs inside 2d-tools/.venv
+    cv2 = None  # type: ignore[assignment]
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
+
+
+def _require_deps() -> None:
+    if cv2 is None or np is None or Image is None:
+        raise SystemExit(
+            'Missing 2d-tools vision dependencies (cv2, numpy, pillow, torch). '
+            f'Install core pack via `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack core`.'
+        )
 
 
 def _find_snapshot(repo_id: str, required_files: tuple[str, ...] = ()) -> pathlib.Path | None:
@@ -292,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     ensure_venv_python()
+    _require_deps()
     os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
 
     import torch

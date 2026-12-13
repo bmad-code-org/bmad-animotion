@@ -431,7 +431,10 @@ export class WebGL25DStage {
       gl.uniform1i(this.u.uLightCount, lights.length);
       gl.uniform4fv(this.u.uLightPos, posArr);
       gl.uniform4fv(this.u.uLightColor, colArr);
-      const amb = params.ambientLight || [0.82, 0.82, 0.85];
+      const amb =
+        typeof params.ambientLight === "number"
+          ? [params.ambientLight, params.ambientLight, params.ambientLight]
+          : params.ambientLight || [0.82, 0.82, 0.85];
       gl.uniform3f(this.u.uAmbientLight, amb[0], amb[1], amb[2]);
     } else {
       gl.uniform1i(this.u.uLightCount, 0);

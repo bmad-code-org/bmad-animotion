@@ -45,7 +45,7 @@ CHAPTER_HTML_TEMPLATE = """<!DOCTYPE html>
       height: 1080px;
     }}
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../../shared/gsap.min.js"></script>
 </head>
 <body>
   <div id="root" data-composition-id="{comp_id}" data-start="0" data-duration="{duration:.4f}" data-width="1920" data-height="1080" data-fps="{fps}">
@@ -117,6 +117,14 @@ def main(argv: list[str] | None = None) -> int:
     if not tl_path.is_file():
         raise SystemExit(f"Missing {tl_path}; run build_audio.py --stage align first.")
 
+    # Ensure offline-deterministic local GSAP bundle in comp/shared/gsap.min.js when node_modules/gsap is installed.
+    shared_gsap = project_dir / "comp" / "shared" / "gsap.min.js"
+    nm_gsap = project_dir / "node_modules" / "gsap" / "dist" / "gsap.min.js"
+    if not shared_gsap.is_file() and nm_gsap.is_file():
+        shared_gsap.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(nm_gsap, shared_gsap)
+    gsap_local = shared_gsap.is_file()
+
     tl = json.loads(tl_path.read_text(encoding="utf-8"))
     fps = int(tl.get("fps", 24))
     chapters = tl.get("chapters") or []
@@ -177,7 +185,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     ok = len(errors) == 0
-    print(json.dumps({"ok": ok, "project": str(project_dir), "chapters": synced, "errors": errors}, indent=2))
+    payload = {"ok": ok, "project": str(project_dir), "gsap_local": gsap_local, "chapters": synced, "errors": errors}
+    if not gsap_local:
+        payload["gsap_hint"] = "Install local GSAP (`npm i gsap`) and re-run sync_chapters.py to copy comp/shared/gsap.min.js for offline renders."
+    print(json.dumps(payload, indent=2))
     return 0 if ok else 1
 
 

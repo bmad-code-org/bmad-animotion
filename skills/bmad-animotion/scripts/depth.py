@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=1.26", "pillow>=10.0", "torch>=2.2", "transformers>=4.40"]
+# dependencies = []
 # ///
+# Uses the managed 2d-tools/.venv via ensure_venv_python(); install with doctor.py --install --pack core.
 """
 Local Depth-Anything-V2 depth map generator for WebGL 2.5D stages.
 
@@ -30,10 +31,22 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import ensure_venv_python, resolve_hf_cache  # noqa: E402
+from _env import SKILL_ROOT, ensure_venv_python, resolve_hf_cache  # noqa: E402
 
-import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+try:
+    import numpy as np  # noqa: E402
+    from PIL import Image  # noqa: E402
+except ImportError:  # pragma: no cover - deferred until ensure_venv_python() re-execs inside 2d-tools/.venv
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
+
+
+def _require_deps() -> None:
+    if np is None or Image is None:
+        raise SystemExit(
+            'Missing 2d-tools vision dependencies (numpy, pillow, torch, transformers). '
+            f'Install core pack via `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack core`.'
+        )
 
 DEFAULT_MODEL_ID = "depth-anything/Depth-Anything-V2-Base-hf"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -103,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     pairs = collect_pairs(args.input, args.output, args.input_dir, args.out_dir)
 
     ensure_venv_python()
+    _require_deps()
     os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
 
     import torch

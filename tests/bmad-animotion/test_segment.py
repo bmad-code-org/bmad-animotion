@@ -5,16 +5,22 @@ import pathlib
 import sys
 import unittest
 
-import numpy as np
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import segment  # noqa: E402
+try:
+    import cv2  # noqa: F401
+    import numpy as np
+    from PIL import Image
+    import segment  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires opencv-python-headless, numpy, and pillow")
 class TestSegment(unittest.TestCase):
     def test_trim_rgba_crops_to_opaque_bounds_with_pad(self) -> None:
         arr = np.zeros((100, 100, 4), dtype=np.uint8)

@@ -9,16 +9,21 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-import numpy as np
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import measure_alpha  # noqa: E402
+try:
+    import numpy as np
+    from PIL import Image
+    import measure_alpha  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires numpy and pillow")
 class TestMeasureAlpha(unittest.TestCase):
     def test_measure_soles_finds_two_feet(self) -> None:
         alpha = np.zeros((100, 100), dtype=np.uint8)

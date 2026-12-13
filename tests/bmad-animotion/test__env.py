@@ -127,6 +127,17 @@ class TestEnv(unittest.TestCase):
         pipe_high.enable_model_cpu_offload.assert_not_called()
         pipe_high.to.assert_called_once_with("cuda")
 
+        pipe_err = mock.Mock()
+        pipe_err.enable_model_cpu_offload.side_effect = RuntimeError("accelerate missing")
+        import io
+        from contextlib import redirect_stderr
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            _env.place_diffusers_pipeline(pipe_err, "cuda", _Torch(8.0))
+        pipe_err.to.assert_called_once_with("cuda")
+        self.assertIn("Low-VRAM CPU offload unavailable", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

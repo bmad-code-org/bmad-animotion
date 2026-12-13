@@ -10,16 +10,20 @@ import unittest
 import wave
 from contextlib import redirect_stdout
 
-import numpy as np
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import qa_audio  # noqa: E402
+try:
+    import numpy as np
+    import qa_audio  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
-def _write_wav(path: pathlib.Path, samples: np.ndarray, sr: int = 48000) -> None:
+def _write_wav(path: pathlib.Path, samples, sr: int = 48000) -> None:
     pcm = np.clip(samples * 32767.0, -32768, 32767).astype(np.int16)
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)
@@ -28,6 +32,7 @@ def _write_wav(path: pathlib.Path, samples: np.ndarray, sr: int = 48000) -> None
         wf.writeframes(pcm.tobytes())
 
 
+@unittest.skipUnless(HAS_DEPS, "requires numpy")
 class TestQaAudio(unittest.TestCase):
     def test_missing_words_and_missing_chapters_dir_fail_nonzero(self) -> None:
         with tempfile.TemporaryDirectory() as td:

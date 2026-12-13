@@ -1,19 +1,27 @@
 """Unit tests for skills/bmad-animotion/scripts/build_audio.py."""
 from __future__ import annotations
 
+import io
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
-
-import numpy as np
-import soundfile as sf
+from contextlib import redirect_stdout
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import build_audio  # noqa: E402
+
+try:
+    import numpy as np
+    import soundfile as sf
+
+    HAS_AUDIO_DEPS = True
+except ImportError:
+    HAS_AUDIO_DEPS = False
 
 
 class TestBuildAudio(unittest.TestCase):
@@ -32,6 +40,30 @@ class TestBuildAudio(unittest.TestCase):
             self.assertEqual(cues[1]["speaker"], "annie")
             self.assertIn(1, chapters)
 
+    def test_explicit_missing_config_exits_nonzero(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(SystemExit) as ctx:
+                build_audio.load_audio_config(pathlib.Path(td), str(pathlib.Path(td) / "does_not_exist.json"))
+            self.assertIn("Audio config not found", str(ctx.exception))
+
+    def test_stats_flag_reports_word_counts_and_wpm_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td)
+            (proj / "script.md").write_text(
+                "## Chapter 1: Opening\n"
+                "- `00_narrator` [warm]: One two three four five six seven eight nine ten.\n",
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = build_audio.main(["--project", str(proj), "--stats"])
+            self.assertEqual(rc, 0)
+            rep = json.loads(buf.getvalue())
+            self.assertEqual(rep["total_cues"], 1)
+            self.assertEqual(rep["total_words"], 10)
+            self.assertGreater(rep["est_sec_130wpm"], rep["est_sec_150wpm"])
+
+    @unittest.skipUnless(HAS_AUDIO_DEPS, "requires numpy and soundfile")
     def test_visemes_always_computed_at_30hz(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             wav = pathlib.Path(td) / "stem.wav"

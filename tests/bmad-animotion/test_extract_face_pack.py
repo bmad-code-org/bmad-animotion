@@ -9,16 +9,21 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-import cv2
-import numpy as np
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import extract_face_pack  # noqa: E402
+try:
+    import cv2
+    import numpy as np
+    import extract_face_pack  # noqa: E402
+
+    HAS_DEPS = True
+except ImportError:
+    HAS_DEPS = False
 
 
+@unittest.skipUnless(HAS_DEPS, "requires opencv-python-headless and numpy")
 class TestExtractFacePack(unittest.TestCase):
     def test_make_feathered_ellipse_patch_has_opaque_center_and_transparent_corners(self) -> None:
         bgr = np.full((120, 120, 3), 180, dtype=np.uint8)

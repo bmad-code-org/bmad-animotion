@@ -43,8 +43,12 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 
-import numpy as np  # noqa: E402
-import soundfile as sf  # noqa: E402
+try:
+    import numpy as np  # noqa: E402
+    import soundfile as sf  # noqa: E402
+except ImportError:  # pragma: no cover - allows stdlib-only `--stats` and unit tests
+    np = None  # type: ignore[assignment]
+    sf = None  # type: ignore[assignment]
 
 SR_OUT = 48000
 VISEME_HZ = 30
@@ -58,10 +62,49 @@ def _default_tts_backend() -> str:
 
 
 def load_audio_config(project_dir: pathlib.Path, cfg_path: str | None) -> dict[str, Any]:
-    path = pathlib.Path(cfg_path) if cfg_path else (project_dir / "audio_config.json")
+    if cfg_path:
+        path = pathlib.Path(cfg_path).expanduser()
+        if not path.is_file():
+            raise SystemExit(f"Audio config not found: {path}")
+        return json.loads(path.read_text(encoding="utf-8"))
+    path = project_dir / "audio_config.json"
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
     return {}
+
+
+def compute_script_stats(cues: list[dict], chapters_meta: dict[int, dict]) -> dict[str, Any]:
+    """Deterministically count spoken words per chapter and estimate 130–150 WPM duration bounds."""
+    by_ch: dict[int, list[dict]] = {}
+    for cue in cues:
+        by_ch.setdefault(int(cue["chapter"]), []).append(cue)
+
+    chapter_rows: list[dict[str, Any]] = []
+    total_words = 0
+    for ch_num in sorted(chapters_meta):
+        meta = chapters_meta[ch_num]
+        ch_cues = by_ch.get(ch_num, [])
+        words = sum(len(re.findall(r"[A-Za-z0-9']+", c.get("tts_text") or c.get("text") or "")) for c in ch_cues)
+        total_words += words
+        pad = float(meta.get("intro_pad", 2.0)) + float(meta.get("outro_pad", 1.6))
+        chapter_rows.append(
+            {
+                "chapter": ch_num,
+                "id": meta["id"],
+                "title": meta["title"],
+                "cues": len(ch_cues),
+                "spoken_words": words,
+                "est_sec_150wpm": round(words / 2.5 + pad, 1),
+                "est_sec_130wpm": round(words / (130.0 / 60.0) + pad, 1),
+            }
+        )
+    return {
+        "chapters": chapter_rows,
+        "total_cues": len(cues),
+        "total_words": total_words,
+        "est_sec_150wpm": round(sum(r["est_sec_150wpm"] for r in chapter_rows), 1),
+        "est_sec_130wpm": round(sum(r["est_sec_130wpm"] for r in chapter_rows), 1),
+    }
 
 
 def normalize_for_tts(text: str, custom_pronunciations: dict[str, str] | None = None) -> str:
@@ -542,18 +585,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tts-backend", default="auto", choices=["auto", "mlx", "kokoro"])
     ap.add_argument("--force-tts", action="store_true", help="Overwrite existing stem WAVs with scratch TTS.")
     ap.add_argument("--only-stems", default="", help="Comma-separated stem IDs to regenerate.")
+    ap.add_argument("--stats", action="store_true", help="Parse script.md and print spoken word counts and 130-150 WPM runtime bounds as JSON without running TTS/Whisper.")
     ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
     args = ap.parse_args(argv)
 
-    stages = parse_stages(args.stage)
     project_dir = pathlib.Path(args.project).expanduser().resolve()
     script_md = pathlib.Path(args.script) if args.script else (project_dir / "script.md")
     cfg = load_audio_config(project_dir, args.config or None)
+    cues, chapters_meta = parse_script(script_md, cfg)
+
+    if args.stats:
+        stats = compute_script_stats(cues, chapters_meta)
+        stats["script"] = str(script_md)
+        print(json.dumps(stats, indent=2))
+        return 0
+
+    if np is None or sf is None:
+        raise SystemExit("Missing numpy/soundfile; invoke via `uv run` so PEP 723 dependencies install automatically.")
+
+    stages = parse_stages(args.stage)
     fps = args.fps if args.fps is not None else int(cfg.get("fps", 24))
     only_stems = {s.strip() for s in args.only_stems.split(",") if s.strip()} if args.only_stems else None
     log_stream = sys.stderr if args.json else sys.stdout
 
-    cues, chapters_meta = parse_script(script_md, cfg)
     print(f"[audio] Parsed {len(cues)} stems across {len(chapters_meta)} chapter(s) from {script_md.name}", file=log_stream)
 
     generated_stems: list[str] = []

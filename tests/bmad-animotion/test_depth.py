@@ -6,13 +6,18 @@ import sys
 import tempfile
 import unittest
 
-from PIL import Image
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import depth  # noqa: E402
+
+try:
+    from PIL import Image
+
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
 
 class TestDepth(unittest.TestCase):
@@ -23,6 +28,7 @@ class TestDepth(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 depth.collect_pairs(None, None, str(in_d), str(pathlib.Path(td) / "out"))
 
+    @unittest.skipUnless(HAS_PIL, "requires pillow")
     def test_collect_pairs_discovers_images(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_p = pathlib.Path(td)

@@ -8,20 +8,26 @@ import tempfile
 import unittest
 from unittest import mock
 
-import numpy as np
-import soundfile as sf
-
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[2] / "skills" / "bmad-animotion" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import sfx  # noqa: E402
 
+try:
+    import numpy as np
+    import soundfile as sf
+
+    HAS_AUDIO_DEPS = True
+except ImportError:
+    HAS_AUDIO_DEPS = False
+
 
 class TestSfx(unittest.TestCase):
     def test_no_keyword_prompt_classifier_exists(self) -> None:
         self.assertFalse(hasattr(sfx, "infer_preset_from_prompt"))
 
+    @unittest.skipUnless(HAS_AUDIO_DEPS, "requires numpy and soundfile")
     def test_save_stereo_48k_normalizes_and_writes_stereo_wav(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             out_p = pathlib.Path(td) / "hit.wav"
