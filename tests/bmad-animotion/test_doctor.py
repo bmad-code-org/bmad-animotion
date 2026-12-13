@@ -125,6 +125,37 @@ class TestDoctor(unittest.TestCase):
                 [{"tool": "hyperframes", "previous": "0.4.0", "current": "0.5.0"}],
             )
 
+    def test_detect_local_image_endpoints_detects_comfyui_and_ignores_unreachable(self) -> None:
+        def fake_fetch(url: str, timeout: float = 0.5) -> dict:
+            if "8188" in url:
+                return {"system": {"comfyui_version": "0.3.0"}}
+            raise OSError("connection refused")
+
+        with mock.patch.object(doctor, "_fetch_json", side_effect=fake_fetch):
+            found = doctor.detect_local_image_endpoints()
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["provider"], "local-comfyui")
+        self.assertEqual(found[0]["endpoint"], "http://127.0.0.1:8188")
+
+    def test_install_core_uses_uv_torch_backend_auto(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tools_root = pathlib.Path(td) / "tools"
+            hf_cache = pathlib.Path(td) / "hf"
+            calls: list[list[str]] = []
+
+            def fake_run(cmd: list[str], **kwargs) -> None:
+                calls.append(cmd)
+
+            with (
+                mock.patch.object(doctor.shutil, "which", return_value="/usr/bin/uv"),
+                mock.patch.object(doctor.subprocess, "run", side_effect=fake_run),
+            ):
+                doctor.install_packs(["core"], tools_root, hf_cache, log_stream=io.StringIO())
+            torch_cmds = [c for c in calls if "--torch-backend" in c]
+            self.assertEqual(len(torch_cmds), 1)
+            self.assertIn("auto", torch_cmds[0])
+            self.assertIn("torch", torch_cmds[0])
+
 
 if __name__ == "__main__":
     unittest.main()

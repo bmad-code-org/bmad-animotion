@@ -64,6 +64,69 @@ class TestEnv(unittest.TestCase):
             with mock.patch.dict(os.environ, {"ANIMOTION_TOOL_NOTES_PATH": str(override)}, clear=False):
                 self.assertEqual(_env.resolve_tool_notes_path(), override)
 
+    def test_nvidia_vram_caps_recommended_packs_before_torch_install(self) -> None:
+        with (
+            mock.patch.object(_env.platform, "system", return_value="Windows"),
+            mock.patch.object(_env.platform, "machine", return_value="AMD64"),
+            mock.patch.object(_env, "_detect_ram_gb", return_value=(64.0, None)),
+            mock.patch.object(_env, "_detect_ffmpeg_hw_encoders", return_value=(["h264_nvenc"], None)),
+            mock.patch.object(_env, "_detect_nvidia_vram_gb", return_value=8.0),
+        ):
+            hw = _env.detect_hardware_profile()
+            self.assertEqual(hw["device"], "cuda")
+            self.assertEqual(hw["cuda_vram_gb"], 8.0)
+            self.assertEqual(hw["recommended_packs"], ["core", "cleanplate"])
+
+    def test_resolve_hyperframes_cmd_uses_resolved_npx_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                mock.patch.object(_env, "load_config", return_value={}),
+                mock.patch.object(_env.shutil, "which", side_effect=lambda name: r"C:\nodejs\npx.cmd" if name == "npx" else None),
+            ):
+                cmd = _env.resolve_hyperframes_cmd(pathlib.Path(td))
+            self.assertEqual(cmd, [r"C:\nodejs\npx.cmd", "--yes", "hyperframes@latest"])
+
+    def test_ensure_venv_python_uses_subprocess_on_windows_not_execve(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fake_py = pathlib.Path(td) / "python.exe"
+            fake_py.write_bytes(b"")
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(_env, "resolve_venv_python", return_value=fake_py),
+                mock.patch.object(_env, "resolve_hf_cache", return_value=pathlib.Path(td) / "hf"),
+                mock.patch.object(_env.sys, "platform", "win32"),
+                mock.patch.object(_env.subprocess, "call", return_value=0) as m_call,
+                mock.patch.object(_env.os, "execve") as m_exec,
+            ):
+                os.environ.pop("ANIMOTION_NO_REEXEC", None)
+                with self.assertRaises(SystemExit) as ctx:
+                    _env.ensure_venv_python()
+            self.assertEqual(ctx.exception.code, 0)
+            m_call.assert_called_once()
+            m_exec.assert_not_called()
+
+    def test_place_diffusers_pipeline_offloads_on_low_vram_cuda_only(self) -> None:
+        class _Props:
+            def __init__(self, gb: float) -> None:
+                self.total_memory = int(gb * (1024**3))
+
+        class _Torch:
+            def __init__(self, gb: float) -> None:
+                self.cuda = mock.Mock()
+                self.cuda.is_available.return_value = True
+                self.cuda.get_device_properties.return_value = _Props(gb)
+
+        pipe_low = mock.Mock()
+        _env.place_diffusers_pipeline(pipe_low, "cuda", _Torch(8.0))
+        pipe_low.enable_attention_slicing.assert_called_once()
+        pipe_low.enable_model_cpu_offload.assert_called_once()
+        pipe_low.to.assert_not_called()
+
+        pipe_high = mock.Mock()
+        _env.place_diffusers_pipeline(pipe_high, "cuda", _Torch(24.0))
+        pipe_high.enable_model_cpu_offload.assert_not_called()
+        pipe_high.to.assert_called_once_with("cuda")
+
 
 if __name__ == "__main__":
     unittest.main()

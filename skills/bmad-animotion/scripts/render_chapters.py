@@ -88,7 +88,8 @@ def stitch_final(
         p = chapters_out / f"{ch['id']}.mp4"
         if not p.exists():
             raise FileNotFoundError(f"Missing rendered chapter: {p}")
-        lines.append(f"file '{p.resolve()}'")
+        escaped = p.resolve().as_posix().replace("'", "'\\''")
+        lines.append(f"file '{escaped}'")
     concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     master_wav = project_dir / "audio" / "master_mix.wav"

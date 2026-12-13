@@ -104,7 +104,8 @@ def resolve_hyperframes_cmd(cwd: pathlib.Path | None = None) -> list[str]:
     global_bin = shutil.which("hyperframes")
     if global_bin:
         return [global_bin]
-    return ["npx", "--yes", "hyperframes@latest"]
+    npx_bin = shutil.which("npx") or "npx"
+    return [npx_bin, "--yes", "hyperframes@latest"]
 
 
 def _detect_ram_gb() -> tuple[float | None, str | None]:
@@ -163,18 +164,58 @@ def _detect_ffmpeg_hw_encoders() -> tuple[list[str], str | None]:
     return found, None
 
 
+def _detect_nvidia_vram_gb() -> float | None:
+    """Probe NVIDIA VRAM via `nvidia-smi` before PyTorch is installed (returns max GPU VRAM in GB)."""
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return None
+    try:
+        out = subprocess.check_output(
+            [smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        vals = [float(line.strip()) for line in out.splitlines() if line.strip()]
+        if vals:
+            return round(max(vals) / 1024.0, 1)
+    except Exception:
+        return None
+    return None
+
+
+def place_diffusers_pipeline(pipe: Any, device: str, torch_mod: Any, low_vram_gb: float = 13.0) -> Any:
+    """Place a diffusers pipeline on `device`, enabling CPU offload + attention slicing on <=12 GB CUDA cards."""
+    if device == "cuda" and torch_mod.cuda.is_available():
+        try:
+            vram_gb = torch_mod.cuda.get_device_properties(0).total_memory / (1024**3)
+        except Exception:
+            vram_gb = 0.0
+        if vram_gb and vram_gb <= low_vram_gb:
+            if hasattr(pipe, "enable_attention_slicing"):
+                pipe.enable_attention_slicing()
+            if hasattr(pipe, "enable_model_cpu_offload"):
+                try:
+                    pipe.enable_model_cpu_offload()
+                    return pipe
+                except Exception:
+                    pass
+    return pipe.to(device)
+
+
 def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float | None = None) -> dict[str, Any]:
-    """Probe CPU, RAM, GPU encoders, and HyperFrames path to compute safe optimal render settings."""
+    """Probe CPU, RAM, GPU encoders, NVIDIA VRAM, and HyperFrames path to compute safe optimal render settings."""
     sys_name = platform.system()
     arch = platform.machine().lower()
     is_apple_silicon = sys_name == "Darwin" and arch in ("arm64", "aarch64")
     cpu_cores = os.cpu_count() or 4
     ram_gb, ram_error = _detect_ram_gb()
     hw_encoders, encoder_error = _detect_ffmpeg_hw_encoders()
+    detected_vram = cuda_vram_gb if cuda_vram_gb is not None else (None if is_apple_silicon else _detect_nvidia_vram_gb())
 
     device = torch_device
     if not device:
-        device = "mps" if is_apple_silicon else ("cuda" if "h264_nvenc" in hw_encoders else "cpu")
+        device = "mps" if is_apple_silicon else ("cuda" if (detected_vram is not None or "h264_nvenc" in hw_encoders) else "cpu")
 
     # Conservative fallback budget (8 GB assumed) when RAM probe fails, while reporting ram_gb=None transparently.
     budget_ram = ram_gb if ram_gb is not None else 8.0
@@ -194,7 +235,7 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
     use_gpu_encode = bool(hw_encoders)
     kokoro_backend = "mlx" if is_apple_silicon else "kokoro"
 
-    eff_mem = cuda_vram_gb if (device == "cuda" and cuda_vram_gb) else budget_ram
+    eff_mem = detected_vram if (device == "cuda" and detected_vram is not None) else budget_ram
     recommended_packs = ["core", "cleanplate"]
     if device in ("mps", "cuda") and eff_mem >= 24:
         recommended_packs.append("lighting")
@@ -216,7 +257,7 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
         "cpu_cores": cpu_cores,
         "ram_gb": ram_gb,
         "device": device,
-        "cuda_vram_gb": cuda_vram_gb,
+        "cuda_vram_gb": detected_vram,
         "ffmpeg_hw_encoders": hw_encoders,
         "hyperframes_bin": hf_bin,
         "kokoro_backend": kokoro_backend,
@@ -245,4 +286,7 @@ def ensure_venv_python() -> None:
         env = os.environ.copy()
         env["ANIMOTION_NO_REEXEC"] = "1"
         env.setdefault("HF_HOME", str(resolve_hf_cache()))
+        if sys.platform == "win32":
+            # Windows os.execve spawns a detached child and immediately exits the parent with 0.
+            raise SystemExit(subprocess.call([str(venv_py), *sys.argv], env=env))
         os.execve(str(venv_py), [str(venv_py), *sys.argv], env)

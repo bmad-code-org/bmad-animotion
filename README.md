@@ -199,8 +199,8 @@ BMad Animotion never locks you into one generator or paid service. Configure you
 | Platform | Status | Notes |
 | --- | --- | --- |
 | macOS (Apple Silicon) | Reference platform | Tested end to end with MPS acceleration, `mlx-audio` Kokoro TTS, and `h264_videotoolbox` hardware encoding. |
-| Linux (NVIDIA CUDA / CPU) | Supported | Auto-detects CUDA PyTorch acceleration, PyTorch `kokoro` TTS, and `h264_nvenc` / `h264_vaapi` encoding with `libx264` fallback. |
-| Windows (NVIDIA CUDA / CPU) | Supported | Uses cross-platform Python paths (`~/.local/share/bmad-animotion/`), `uv run`, CUDA/CPU PyTorch, and hardware encoder probing with `libx264` fallback. |
+| Linux (NVIDIA CUDA / CPU) | Supported | Auto-selects CUDA PyTorch (`--torch-backend auto`), probes VRAM via `nvidia-smi`, enables low-VRAM diffusion offload on <=12 GB cards, and uses PyTorch `kokoro` + `h264_nvenc` / `h264_vaapi` (`libx264` fallback). |
+| Windows (NVIDIA CUDA / CPU) | Supported | Auto-selects CUDA PyTorch (`--torch-backend auto`), uses Windows-safe venv dispatch, `.cmd` resolution, POSIX FFmpeg concat paths, `nvidia-smi` VRAM probing, low-VRAM CUDA offload, and hardware encoder probing (`libx264` fallback). |
 
 ## What Is Inside
 

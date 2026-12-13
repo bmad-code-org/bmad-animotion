@@ -61,11 +61,12 @@ Build every articulated creature, character, contraption, or animated prop from 
 
 ## 5. Image-Source Agnostic Foundry
 
-Check `providers.image` from `doctor.py --json`:
+Check `providers.image` and `detected_local_image_endpoints` from `doctor.py --json` (and `~/.local/share/bmad-animotion/tool-notes.md` for saved local endpoints or wrappers):
 
-- `host-agent`: invoke the host agent's built-in image tool or connected image MCP directly in parallel.
-- `local-comfyui` / `local-cli`: submit `#dcdcdc` grid/plate prompts to the configured local endpoint or CLI.
-- `byo-manual`: write a numbered prompt or photo checklist with exact drop paths (`raw/sets/...`, `raw/puppets/...`), pause cleanly for the user to place source files, and resume automated segmentation, clean-plating, depth/normal mapping, and calibration.
+- `host-agent`: invoke the host agent's built-in image tool or connected image MCP directly in parallel. If the current host has no image tool, offer to switch to a local generator, an image MCP, or `byo-manual`.
+- `local-comfyui`: submit `#dcdcdc` grid/plate prompts to the configured ComfyUI HTTP endpoint (e.g. `http://127.0.0.1:8188/prompt`) using a reusable project workflow wrapper under `<project>/tools/`, and record the working workflow path and checkpoint notes in `tool-notes.md`.
+- `local-cli`: invoke the user's configured local generator CLI or local server wrapper (such as Automatic1111/Forge, Draw Things, Flux/SDXL CLI, or a custom script); if none is wired yet, offer to research and scaffold a small wrapper for the user's installed tool.
+- `byo-manual`: write a numbered prompt or photo checklist with exact drop paths (`raw/sets/...`, `raw/puppets/...`), pause cleanly for the user to place illustrated, photographed, or externally generated files, and resume automated segmentation, clean-plating, depth/normal mapping, and calibration.
 
 ## 6. Isolated Foundry Rig Gate
 

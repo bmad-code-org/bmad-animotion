@@ -29,7 +29,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import ensure_venv_python, resolve_hf_cache  # noqa: E402
+from _env import ensure_venv_python, place_diffusers_pipeline, resolve_hf_cache  # noqa: E402
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
@@ -68,7 +68,8 @@ def predict_marigold_normals(img_rgb: Image.Image, device: str, steps: int = 4) 
     repo_or_path = str(snap) if snap else "prs-eth/marigold-normals-lcm-v0-1"
     dtype = torch.float16 if device in ("mps", "cuda") else torch.float32
     with torch.no_grad():
-        pipe = MarigoldNormalsPipeline.from_pretrained(repo_or_path, torch_dtype=dtype).to(device)
+        pipe = MarigoldNormalsPipeline.from_pretrained(repo_or_path, torch_dtype=dtype)
+        pipe = place_diffusers_pipeline(pipe, device, torch)
         out = pipe(img_rgb, num_inference_steps=steps)
         pred = np.asarray(out.prediction[0], dtype=np.float32)
     if pred.shape[0] == 3 and pred.ndim == 3 and pred.shape[2] != 3:

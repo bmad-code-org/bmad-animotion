@@ -11,9 +11,9 @@ Maintains a portable user-local config at `~/.local/share/bmad-animotion/config.
 committed to project git repos) and reports Annie's living tool notes path at
 `~/.local/share/bmad-animotion/tool-notes.md`.
 
-Normal runs work completely offline; `--check-updates` optionally queries npm/PyPI over
-`urllib.request` with a 4s timeout and degrades gracefully offline, and `--install` downloads
-user-confirmed local model weights.
+Normal runs work completely offline (with a 0.5s localhost-only check for running ComfyUI/Forge
+image servers); `--check-updates` optionally queries npm/PyPI over `urllib.request` with a 4s
+timeout and degrades gracefully offline, and `--install` downloads user-confirmed local weights.
 
 Usage:
   uv run "{skill-root}/scripts/doctor.py"
@@ -67,9 +67,8 @@ CORE_PACKAGES = [
     "soundfile",
     "huggingface_hub",
 ]
+TORCH_PIP_PACKAGES = ["torch", "torchvision"]
 CORE_PIP_PACKAGES = [
-    "torch",
-    "torchvision",
     "transformers",
     "safetensors",
     "opencv-python-headless",
@@ -141,6 +140,22 @@ def _fetch_json(url: str, timeout: float = 4.0) -> dict[str, Any]:
     req = urllib.request.Request(url, headers={"User-Agent": "bmad-animotion-doctor/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def detect_local_image_endpoints(timeout: float = 0.5) -> list[dict[str, str]]:
+    """Probe common localhost image-generator APIs (ComfyUI, Automatic1111/Forge) without external network access."""
+    candidates = [
+        ("local-comfyui", "http://127.0.0.1:8188", "http://127.0.0.1:8188/system_stats", "ComfyUI"),
+        ("local-cli", "http://127.0.0.1:7860", "http://127.0.0.1:7860/sdapi/v1/sd-models", "Automatic1111 / Forge"),
+    ]
+    found: list[dict[str, str]] = []
+    for provider, endpoint, probe_url, label in candidates:
+        try:
+            _fetch_json(probe_url, timeout=timeout)
+            found.append({"provider": provider, "endpoint": endpoint, "label": label})
+        except Exception:
+            continue
+    return found
 
 
 def check_tool_updates(
@@ -300,7 +315,8 @@ def install_packs(packs: list[str], tools_root: pathlib.Path, hf_cache: pathlib.
     env["HF_HOME"] = str(hf_cache)
 
     if "core" in packs:
-        print("[install:core] Installing core 2D vision/audio Python packages...", file=log_stream)
+        print("[install:core] Installing PyTorch (auto CUDA/MPS/CPU backend) + core 2D vision/audio packages...", file=log_stream)
+        _run(["uv", "pip", "install", "--torch-backend", "auto", "--python", str(venv_py), *TORCH_PIP_PACKAGES])
         _run(["uv", "pip", "install", "--python", str(venv_py), *CORE_PIP_PACKAGES])
         print("[install:core] Downloading MIT BiRefNet + Depth-Anything-V2-Base-hf...", file=log_stream)
         dl_code = (
@@ -596,6 +612,16 @@ def main(argv: list[str] | None = None) -> int:
         kokoro_detail = str(kokoro) if kokoro else "auto-installs on first `build_audio.py` run via `uv run` (kokoro)"
     add(f"audio:kokoro ({hw['kokoro_backend']})", bool(kokoro), kokoro_detail, required=False)
 
+    if hw["kokoro_backend"] == "kokoro":
+        espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+        add(
+            "audio:espeak-ng",
+            bool(espeak),
+            espeak or "optional phonemizer fallback (install if PyTorch `kokoro` reports missing espeak-ng)",
+            required=False,
+            fix="Install espeak-ng (Windows: `winget install eSpeak-NG.eSpeak-NG`, Linux: `sudo apt install espeak-ng`)",
+        )
+
     whisper = find_cached_model("Systran/faster-whisper-base.en", cache_roots) or find_cached_model(
         "Systran/faster-whisper-tiny.en", cache_roots
     )
@@ -652,7 +678,8 @@ def main(argv: list[str] | None = None) -> int:
         "sfx": "audioldm2" if sfx_ok else "none",
     }
 
-    # 6. Pluggable creative providers check
+    # 6. Pluggable creative providers & localhost image-generator probe
+    detected_local_image_endpoints = detect_local_image_endpoints()
     configured_providers = cfg.get("providers", {})
     missing_providers = [k for k in ("image", "voice", "music", "sfx") if not configured_providers.get(k)]
     add(
@@ -695,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
         "hardware": hw,
         "defaults": user_defaults,
         "providers": configured_providers,
+        "detected_local_image_endpoints": detected_local_image_endpoints,
         "needs_first_run_onboarding": len(missing_providers) > 0,
         "missing_providers": missing_providers,
         "packs": {

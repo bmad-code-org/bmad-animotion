@@ -38,7 +38,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import SKILL_ROOT, ensure_venv_python, resolve_hf_cache  # noqa: E402
+from _env import SKILL_ROOT, ensure_venv_python, place_diffusers_pipeline, resolve_hf_cache  # noqa: E402
 
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
@@ -90,7 +90,8 @@ def generate_audioldm2(prompt: str, duration: float, device: str, seed: int, ste
     repo_or_path = str(snap) if snap else "cvssp/audioldm2"
     dtype = torch.float16 if device == "cuda" else torch.float32
     lm = GPT2LMHeadModel.from_pretrained(repo_or_path, subfolder="language_model", torch_dtype=dtype)
-    pipe = AudioLDM2Pipeline.from_pretrained(repo_or_path, language_model=lm, torch_dtype=dtype).to(device)
+    pipe = AudioLDM2Pipeline.from_pretrained(repo_or_path, language_model=lm, torch_dtype=dtype)
+    pipe = place_diffusers_pipeline(pipe, device, torch)
     gen = torch.Generator(device="cpu").manual_seed(seed)
     res = pipe(
         prompt,
