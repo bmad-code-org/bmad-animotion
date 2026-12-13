@@ -1,4 +1,4 @@
-# BMad Animotion
+![BMad Animotion — Ideate, Plan, Craft & QA 2D/2.5D Animations with Annie](assets/banner.png)
 
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](.claude-plugin/marketplace.json)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
@@ -6,9 +6,9 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 
-Meet **Annie**, the Animotion Director — direct and produce 2D/2.5D animated cutout, miniature, stop-motion, or illustrated films in [HyperFrames](https://hyperframes.heygen.com) with zero generative AI video and zero 3D rebuilds.
+Meet **Annie**, the Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations (cutout, miniature, stop-motion, or illustrated), rendered deterministically via [HyperFrames](https://hyperframes.heygen.com) with zero generative AI video and zero 3D rebuilds.
 
-BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill module (`bmod.toml` + `help/routing.toml` + `roster.toml`), and local production toolchain. It runs 100% standalone without BMad installed, and automatically plugs into `bmad` help, status, updates, and `bmad-party-mode` when BMad is present. You supply still art in any medium (generated, illustrated, or photographed), and Annie's pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1/2x visual QA.
+BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill module (`bmod.toml` + `help/routing.toml` + `roster.toml`), and local production toolchain. It runs **100% standalone** without BMad installed, and also pairs naturally with **BMad Creative** (the v7 evolution of **BMad CIS**, the Creative Intelligence Suite) — automatically plugging into `bmad` help, status, updates, and `bmad-party-mode` so brainstorming, story development, character lore, and scripts flow straight into Annie's animation production pipeline. You supply still art in any medium (generated, illustrated, or photographed), and Annie's pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1/2x visual QA.
 
 Every local pack runs free on your own machine and requires explicit user confirmation before downloading; external image generators, studio voices, and custom audio stems are pluggable opt-ins configured once per machine.
 
@@ -29,6 +29,17 @@ Install globally for every project on your machine:
 ```bash
 npx skills add bmad-code-org/bmad-animotion -g
 ```
+
+Pair with **BMad Creative / CIS** (installs BMad Core Tools, Creative, and Animotion together for brainstorming, storytelling, party mode, and 2D/2.5D animation):
+
+```bash
+npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools --skill '*' \
+  && npx skills add bmad-code-org/BMAD-METHOD/skills/creative --skill '*' \
+  && npx skills add bmad-code-org/bmad-animotion
+```
+
+> Prefer the classic standalone [BMad CIS](https://github.com/bmad-code-org/bmad-module-creative-intelligence-suite) suite instead of v7 Creative? Run:
+> `npx skills add bmad-code-org/BMAD-METHOD --skill bmad && npx skills add bmad-code-org/bmad-module-creative-intelligence-suite && npx skills add bmad-code-org/bmad-animotion`
 
 ### Native Plugin Marketplaces
 
