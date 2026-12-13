@@ -1,12 +1,23 @@
 ![BMad Animotion — Ideate, Plan, Craft & QA 2D/2.5D Animations with Annie](assets/banner.png)
 
+[![Built with BMad v7](https://img.shields.io/badge/Built%20with-BMad%20v7-0f35e0)](https://github.com/bmad-code-org/BMAD-METHOD)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](.claude-plugin/marketplace.json)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue?logo=python&logoColor=white)](https://www.python.org)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 
-Meet **Annie**, the Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations (cutout, miniature, stop-motion, or illustrated), rendered deterministically via [HyperFrames](https://hyperframes.heygen.com) with zero generative AI video and zero 3D rebuilds.
+> **Fully developed with [BMad v7](https://github.com/bmad-code-org/BMAD-METHOD)** — designed, built, tested, and packaged end to end using BMad Method v7.
+
+## A Love Letter to Handmade Animation Craft
+
+There is a tactile magic to handmade animation that black-box AI video never captures — the stop-motion wonder of Ray Harryhausen's creatures, the cozy 1960s holiday stop-motion classics from Ichiro Komuro and Tadahito Mochinaga, and a century of real studio craft stretching back to Lotte Reiniger's 1926 backlit glass cutout table, Ub Iwerks' 1933 Chevrolet-parts multiplane camera, William Garity's 1937 vertical rig, and George Pal's replacement-head Puppetoons.
+
+Instead of rolling the dice on black-box video clips where faces drift and camera angles break between cuts, **BMad Animotion** translates those handmade techniques into open, local tools you direct from your own machine. By combining still art in any visual style you like — claymation, wood-and-felt puppets, backlit paper cutouts, illustrated gouache, or photographs of your own toys — with local neural models, AI coding agents, and deterministic HTML, Canvas, and WebGL2 code (rendered via [HyperFrames](https://hyperframes.heygen.com)), you keep exact control over every expression, camera glide, and lip-sync beat down to the millisecond.
+
+## Meet Annie, Your Animotion Director
+
+Meet **Annie**, the Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations with zero generative AI video and zero 3D rebuilds.
 
 BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill module (`bmod.toml` + `help/routing.toml` + `roster.toml`), and local production toolchain. It runs **100% standalone** without BMad installed, and also pairs naturally with **BMad Creative** (the v7 evolution of **BMad CIS**, the Creative Intelligence Suite) — automatically plugging into `bmad` help, status, updates, and `bmad-party-mode` so brainstorming, story development, character lore, and scripts flow straight into Annie's animation production pipeline. You supply still art in any medium (generated, illustrated, or photographed), and Annie's pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1/2x visual QA.
 
