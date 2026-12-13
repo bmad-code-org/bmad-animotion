@@ -2,18 +2,18 @@
 
 Use this reference once Foundry sets and rigs (`references/foundry-sets-and-puppets.md`) and pre-render Audio QA (`references/audio-and-foley.md`) are passing.
 
-Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts via `uv run "{skill-root}/scripts/<name>.py"` and check `--help` for full flags.
+Conventions: `{skill-root}` is the `bmad-animotion` skill folder.
 
 ## Blocking Plan & Staging Laws
 
 Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocking.md` listing the chapter's camera plan (2–3 purposeful moves), depth planes (`Z0` backdrop -> `Z1` rear cast -> `Z2` foreground occluders -> `Z3` front cast -> `Z4` atmosphere/VFX -> `Z5` HUD), cast entry/exit beats, and speaking cues.
 
 - **Grounded floor contacts:** Plant every standing subject on a calibrated `sets.json` plane (`y_floor` inside `floor_bounds`, never on sloped borders or inside foreground props). Draw per-contact tucked ground shadows from `boots` / `feet` measurements, and keep solid characters opaque over VFX so additive or translucent effects do not ghost through solid puppets.
-- **Natural facing & orientation:** Flip poses horizontally (`scale(-1, 1)`) whenever `natural_facing` opposes the direction of travel or the listener, and restore readable decals cleanly with `unmirror_rect` so text and badges never render backwards.
+- **Natural facing & orientation:** Flip poses horizontally (`scale(-1, 1)`) whenever `natural_facing` opposes the direction of travel or the listener, and restore readable decals with `unmirror_rect` so text and badges never render backwards.
 - **Purposeful idle & acting:** Keep subtle alive micro-motion (breath, blinks, ambient background loops) active across dialogue holds so scenes never freeze.
 - **Resting arm posture:** Keep resting arms down by default and trigger brief gestures only during natural emphasis beats so raised arms do not read as frozen statues across long dialogue lines.
 - **Clear sightlines:** Offset secondary cast and props laterally or onto a separate depth plane from a foreground speaker's silhouette so sightlines stay unobstructed.
-- **Uncluttered UI & focal landmarks:** Keep titles and callouts outside `sets.json` `no_cover_zones`, and fade lower-third or caption overlays cleanly when the beat finishes.
+- **Uncluttered UI & focal landmarks:** Keep titles and callouts outside `sets.json` `no_cover_zones`, and fade lower-third or caption overlays to zero opacity when the beat finishes.
 
 ## HyperFrames Determinism & Sync Laws
 

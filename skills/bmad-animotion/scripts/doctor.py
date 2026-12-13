@@ -273,12 +273,17 @@ def inspect_project_state(project_dir: pathlib.Path) -> dict[str, Any]:
             brief_error = str(exc)
 
     sets_populated = False
+    sets_error: str | None = None
     if sets_path.is_file():
         try:
             sets_data = json.loads(sets_path.read_text(encoding="utf-8"))
-            sets_populated = bool(isinstance(sets_data, dict) and sets_data)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            if isinstance(sets_data, dict):
+                sets_populated = bool(sets_data)
+            else:
+                sets_error = f"Expected JSON object in sets.json, got {type(sets_data).__name__}"
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             sets_populated = False
+            sets_error = str(exc)
 
     chapter_dirs = sorted(p.name for p in chapters_dir.iterdir() if p.is_dir()) if chapters_dir.is_dir() else []
     qa_files = sorted(p.name for p in qa_dir.iterdir() if p.is_file()) if qa_dir.is_dir() else []
@@ -314,6 +319,7 @@ def inspect_project_state(project_dir: pathlib.Path) -> dict[str, Any]:
         "active_gate": active_gate,
         "brief_frontmatter": brief_meta,
         "brief_error": brief_error,
+        "sets_error": sets_error,
         "artifacts": artifacts,
     }
 
@@ -853,6 +859,10 @@ def main(argv: list[str] | None = None) -> int:
             print("TOOL UPDATES AVAILABLE:")
             for upd in updates_available:
                 print(f"  - {upd['tool']}: {upd['installed']} -> {upd['latest']}  ({upd['upgrade_hint']})")
+        ps = report.get("project_state") or {}
+        for err_key in ("brief_error", "sets_error"):
+            if ps.get(err_key):
+                print(f"PROJECT ERROR ({err_key}): {ps[err_key]}")
         print("-" * 78)
         print("STATUS:", "READY" if report["ok"] else f"MISSING {len(req_failed)} REQUIRED ITEM(S)")
 

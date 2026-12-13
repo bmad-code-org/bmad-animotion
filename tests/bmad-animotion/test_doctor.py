@@ -180,6 +180,16 @@ class TestDoctor(unittest.TestCase):
             self.assertEqual(state["active_gate"], "audio")
             self.assertEqual(state["brief_frontmatter"]["craft_tier"], "cinematic")
             self.assertEqual(state["brief_frontmatter"]["fps"], 24)
+            self.assertIsNone(state["sets_error"])
+
+    def test_inspect_project_state_reports_corrupt_sets_json_error(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td)
+            (proj / "assets" / "sets").mkdir(parents=True)
+            (proj / "assets" / "sets" / "sets.json").write_text("{corrupt", encoding="utf-8")
+            state = doctor.inspect_project_state(proj)
+            self.assertFalse(state["artifacts"]["sets_populated"])
+            self.assertIsNotNone(state["sets_error"])
 
 
 if __name__ == "__main__":

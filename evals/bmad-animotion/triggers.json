@@ -98,5 +98,17 @@
   {
     "query": "Review this pull request diff for my animation tooling scripts",
     "should_trigger": false
+  },
+  {
+    "query": "Check BMad module status and install updates for my installed skills",
+    "should_trigger": false
+  },
+  {
+    "query": "Run deep research comparing open-source matting and monocular depth models with benchmarks",
+    "should_trigger": false
+  },
+  {
+    "query": "Pressure-test and critique the business viability of my animated YouTube channel pitch",
+    "should_trigger": false
   }
 ]

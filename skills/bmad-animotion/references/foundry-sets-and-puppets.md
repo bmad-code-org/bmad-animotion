@@ -2,7 +2,7 @@
 
 Build and verify every recurring location, character, creature, or contraption in isolation before directing scenes so misaligned joints, double mouths, drifting overlays, and wrong facing are caught early. Anchor every `#dcdcdc` body, replacement-head, wardrobe, and set plate visually to the project's locked Visual Bible (`brief.md`) and approved master Character Reference Sheets (`<project>/raw/concepts/`) so identity and lighting never drift.
 
-Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts via `uv run "{skill-root}/scripts/<name>.py"` and check `--help` for full flags.
+Conventions: `{skill-root}` is the `bmad-animotion` skill folder.
 
 ## Production Preflight & Project Resume
 
@@ -29,13 +29,13 @@ Before generating `bg.png`, record in `<project>/assets/sets/sets.json` every ex
 
 ### Set Calibration Gate
 
-Run `uv run "{skill-root}/scripts/calibrate_set.py"` (see `--help`) and inspect the `1920x1080` verification plate by opening the rendered image directly. Proceed to scenes only when every plane baseline, `floor_bounds` margin, `no_cover_zones` box, occluder placement, and anchor rect sits accurately on its painted landmark.
+Run `uv run "{skill-root}/scripts/calibrate_set.py"` (see `--help`) and inspect the `1920x1080` verification plate by opening the rendered image directly. Proceed to scenes only when every plane baseline, `floor_bounds` margin, `no_cover_zones` box, occluder placement, and anchor rect aligns with its painted landmark.
 
 ## Detached Full Replacement Heads
 
-Separate speaking characters cleanly at the neck socket rather than pasting small mouth-oval patches or vector eyelids over painted organic faces; smaller patches expose underlying painted lips and leave double mouths and cheek seams.
+Separate speaking characters at the neck socket rather than pasting small mouth-oval patches or vector eyelids over painted organic faces; smaller patches expose underlying painted lips and leave double mouths and cheek seams.
 
-- Generate headless body poses (`body_<pose>.png`) terminating cleanly at the collar or neck on flat `#dcdcdc` neutral gray (avoid white, which blows out highlights), and slice with `uv run "{skill-root}/scripts/segment.py" --grid 2x2 --trim`.
+- Generate headless body poses (`body_<pose>.png`) terminating at the collar or neck on flat `#dcdcdc` neutral gray (avoid white, which blows out highlights), and slice with `uv run "{skill-root}/scripts/segment.py" --grid 2x2 --trim`.
 - Record body metadata in `<project>/assets/puppets/detached_rigs.json` matching `drawDetachedPuppet` in `comp/shared/rigs.js` (`neck_socket: [x, y]`, `head_scale`, `natural_facing`, `framing`, `feet`, `boots`, and optional `unmirror_rect`).
 - Measure per-contact ground coordinates `feet` and `boots` directly from each body sprite's alpha silhouette using `uv run "{skill-root}/scripts/measure_alpha.py" --input <body.png> --mode soles` so recessed 3/4 back contacts receive tucked shadows instead of floating over a midpoint oval.
 - Set `unmirror_rect: [x, y, w, h]` covering 100% of any readable badge, emblem, or text decal's outer border so horizontal flips leave no mirrored border fringe behind.
@@ -44,20 +44,19 @@ Separate speaking characters cleanly at the neck socket rather than pasting smal
 - When a headless body exposes a hollow forward-facing collar opening, trim the bottom of each head along the jawline and layer the head in front of the collar (`head_behind_collar: false`) so the jaw covers the opening with no visible gap.
 - For optional combinatorial upper/lower face splits (`cinematic` / `obsessive`), split strictly along a real physical boundary (eyewear rim, visor, facial hair, mask line) rather than across bare skin.
 - For non-organic or mechanical subjects, animate native anatomy (articulated jaws, grilles, apertures, indicator lamps, recessed displays) instead of human lips.
-- Keep radial glows circular and unclipped across all scenes; tight `fillRect` clips create hard rectangular edges around soft glow falloff.
 
 ## Articulated Parts, Secondary Attachments, and Region Swaps
 
 Use only for characters, creatures, or props whose Craft Tier calls for articulated motion or embedded surface cycles; build each from a stable base chassis with independent child parts:
 
 - **Hinged moving parts:**
-  - Generate an exploded part kit on flat `#dcdcdc` gray with every moving piece cleanly separated at consistent scale.
+  - Generate an exploded part kit on flat `#dcdcdc` gray with every moving piece separated at consistent scale.
   - Shape single-hinge rounded overlap caps so mating pieces rotate smoothly without pinching or double-stacking bulky joint caps on both sides; seat sockets inside the parent silhouette.
   - Split ground-contacting feet, paws, treads, or wheels at the ankle or axle pivot so planted contacts stay level on `y_floor` during locomotion rather than tilting onto tips.
   - Subtract each limb sprite's rest bone axis `Math.atan2(end.y - pivot.y, end.x - pivot.x)` before applying solved IK `theta`, because painted limbs are rarely drawn straight vertical and hardcoding `-Math.PI / 2` rotates joints off-axis.
   - Detach flexible or rotating secondary attachments (tails, antennae, fabrics, gears, reels, pendulums, levers, wings) onto named parent sockets and drive them with delayed follow-through, `comp/shared/mesh-deform.js`, or stepped 12fps cycles.
   - For framed optical props (lenses, scopes, visors, viewfinders) that clip a live view inside a bezel, measure the exact inner transparent opening with `uv run "{skill-root}/scripts/measure_alpha.py" --input <prop.png> --mode aperture` so clipped content never overhangs the bezel.
-  - Darken far/rear limbs (`brightness(0.84)`) behind the chassis so 3D depth reads immediately.
+  - Pre-darken far/rear limbs at boot via `createBrightnessVariant(img, 0.84)` from `comp/shared/utils.js` so 3D depth reads immediately without per-frame `ctx.filter` cost.
 - **Fixed flat-surface region swaps:**
   - Use `uv run "{skill-root}/scripts/extract_face_pack.py" --mode region` only for localized state cycles embedded inside a static flat surface that cannot detach as a silhouette (enclosed flames, indicator gauges, recessed panels). Inspect its 200% proof sheet by opening the rendered image directly and wire the pack only when every state blends with zero offset or color shift.
 
@@ -73,7 +72,7 @@ Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skil
 - `host-agent`: invoke the host agent's built-in image tool or connected image MCP directly in parallel. If the current host has no image tool, offer to switch to a local generator, an image MCP, or `byo-manual`.
 - `local-comfyui`: submit `#dcdcdc` grid/plate prompts to the configured ComfyUI HTTP endpoint (e.g. `http://127.0.0.1:8188/prompt`) using a reusable project workflow wrapper under `<project>/tools/`, and record the working workflow path and checkpoint notes in `{workflow.tool_notes_path}`.
 - `local-cli`: invoke the user's configured local generator CLI or local server wrapper (such as Automatic1111/Forge, Draw Things, Flux/SDXL CLI, or a custom script); if none is wired yet, offer to research and scaffold a small wrapper for the user's installed tool.
-- `byo-manual`: write a numbered prompt or photo checklist with exact drop paths (`raw/sets/...`, `raw/puppets/...`), pause cleanly for the user to place illustrated, photographed, or externally generated files, and resume automated segmentation, clean-plating, depth/normal mapping, and calibration.
+- `byo-manual`: write a numbered prompt or photo checklist with exact drop paths (`raw/sets/...`, `raw/puppets/...`), pause for the user to place illustrated, photographed, or externally generated files, and resume automated segmentation, clean-plating, depth/normal mapping, and calibration.
 
 ## Isolated Foundry Rig Gate
 
@@ -82,4 +81,4 @@ Verify every detached-head character and articulated kit in isolation before wri
 - Run `uv run "{skill-root}/scripts/calibrate_rig.py"` (`--mode detached --save-singles --upscale 2 --show-joints` for replacement heads, or `--mode bones --out-pivots ... --out-stress ...` for articulated IK kits; see `--help` for full flags).
 - Optionally launch `uv run "{skill-root}/scripts/preview_rig.py" --project . --port 8765` to test zoom, horizontal flips, expressions, wardrobe swaps, and walk/bend routines interactively in a browser.
 
-Inspect every standalone 2x head/collar crop (`closed`, `mid`, `wide`, `o`, `blink`, and emotional states) and full flipped/unflipped plate by opening the rendered images directly. Proceed to scene production only when every head seats cleanly at the neck with zero double mouths, every badge stays un-mirrored at full border coverage, and every joint rotates concentrically across extremes.
+Inspect every standalone 2x head/collar crop (`closed`, `mid`, `wide`, `o`, `blink`, and emotional states) and full flipped/unflipped plate by opening the rendered images directly. Proceed to scene production only when every head aligns at the neck socket with zero double mouths or collar gaps, every badge stays un-mirrored at full border coverage, and every joint rotates concentrically across extremes.

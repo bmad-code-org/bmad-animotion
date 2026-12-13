@@ -2,7 +2,7 @@
 
 Build every film audio-first so lip-sync, acting beats, visual reveals, and chapter durations lock automatically to real speech timing, while final studio voice recordings swap in later with zero art or choreography changes.
 
-Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts via `uv run "{skill-root}/scripts/<name>.py"` (PEP 723 headers resolve platform dependencies automatically) and check `--help` for full flags.
+Conventions: `{skill-root}` is the `bmad-animotion` skill folder.
 
 ## Script & Audio Config Contracts
 
@@ -17,11 +17,11 @@ Run one identical command on macOS Apple Silicon (`mlx-audio` Kokoro-82M) and Li
 uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps {workflow.default_fps} --json
 ```
 
-`scripts/build_audio.py` generates local Kokoro scratch stems, aligns word timestamps via `faster-whisper`, computes 30 Hz `rms30`/`visemes30` (`closed`, `mid`, `wide`, `o`) into `audio/timeline.json`, ducks background music under speech, and runs unified two-pass loudnorm (`I=target_lufs`, `TP=-1.6`, `LRA=11`) before slicing per-chapter WAVs (`audio/chapters/<ch>_mix.wav`) so chapter cuts have `0.0 dB` loudness jumps.
+`scripts/build_audio.py` generates local Kokoro scratch stems, aligns word timestamps and visemes into `audio/timeline.json`, ducks background music under speech, and writes unified loudness-matched per-chapter WAVs (`audio/chapters/<ch>_mix.wav`) so chapter cuts have zero loudness jumps.
 
 ### Final Master Voice Swap (Zero Art Redone)
 
-1. Drop recorded actor WAVs or studio TTS files from any source into `audio/stems/` using the exact stem filenames (`00_narrator.wav`, ...); non-48 kHz WAVs resample cleanly to 48 kHz during mixing.
+1. Drop recorded actor WAVs or studio TTS files from any source into `audio/stems/` using the exact stem filenames (`00_narrator.wav`, ...); non-48 kHz WAVs resample automatically to 48 kHz during mixing.
 2. Re-run alignment and mixing without overwriting stems (existing WAVs stay untouched unless `--force-tts` is passed):
    ```bash
    uv run "{skill-root}/scripts/build_audio.py" --project . --stage align,mix --json
@@ -30,7 +30,7 @@ uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps {work
 
 ## Foley, Ambient Beds, and Background Music
 
-- **Local AI foley & ambient beds (`scripts/sfx.py`):** When `packs["audio-fx"]` is installed (`AudioLDM2`, licensed `CC-BY-NC-SA-4.0`), generate 48 kHz stereo WAVs into `audio/sfx/` via `uv run "{skill-root}/scripts/sfx.py" --prompt "..." --duration <sec> --out audio/sfx/<name>.wav --json`. For commercial projects or machines without `--pack audio-fx`, place royalty-free 48 kHz WAVs directly into `audio/sfx/`.
+- **Local AI foley & ambient beds (`scripts/sfx.py`):** When `packs["audio-fx"]` is true in `uv run "{skill-root}/scripts/doctor.py" --json` (installed via `uv run "{skill-root}/scripts/doctor.py" --install --pack audio-fx`; `AudioLDM2`, licensed `CC-BY-NC-SA-4.0`), generate 48 kHz stereo WAVs into `audio/sfx/` via `uv run "{skill-root}/scripts/sfx.py" --prompt "..." --duration <sec> --out audio/sfx/<name>.wav --json`. For commercial projects or machines without `audio-fx`, place royalty-free 48 kHz WAVs directly into `audio/sfx/`.
 - **Background music:** Place one or more royalty-free `.wav` tracks in `audio/music/` (from a local generator, host media tool, or user-supplied library). `scripts/build_audio.py` crossfade-loops and ducks music under active speech.
 
 ## Pre-Render Audio QA Gate
@@ -41,7 +41,4 @@ Pass `scripts/qa_audio.py` before rendering a single video chapter:
 uv run "{skill-root}/scripts/qa_audio.py" --timeline audio/timeline.json --chapters-dir audio/chapters
 ```
 
-Proceed to video rendering only when `all_ok` is `true`:
-- Zero flagged transcript mismatches or clipped opening consonants (`clipped_onset: false`). Fix phonetic mispronunciations in `audio_config.json` -> `pronunciations` and regenerate only affected stems via `--stage tts,align,mix --only-stems <id>`.
-- Speech-over-music SNR `>= 12.0 dB` per chapter and cross-chapter speech loudness spread `<= 2.5 dB`.
-- Every chapter in `timeline.json` has a matching WAV in `audio/chapters/` and aligned `words`.
+Proceed to video rendering only when `scripts/qa_audio.py` returns `all_ok: true`. Fix flagged transcript mismatches in `audio_config.json` -> `pronunciations` and regenerate only affected stems via `--stage tts,align,mix --only-stems <id>`.
