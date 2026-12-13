@@ -54,6 +54,16 @@ class TestEnv(unittest.TestCase):
             self.assertIsNone(hw["ram_gb"])
             self.assertIn("ram", hw["probe_errors"])
 
+    def test_resolve_tool_notes_path_follows_config_dir_and_override(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            with mock.patch.dict(os.environ, {"ANIMOTION_CONFIG_PATH": str(cfg_path)}, clear=False):
+                os.environ.pop("ANIMOTION_TOOL_NOTES_PATH", None)
+                self.assertEqual(_env.resolve_tool_notes_path(), pathlib.Path(td) / "tool-notes.md")
+            override = pathlib.Path(td) / "custom-notes.md"
+            with mock.patch.dict(os.environ, {"ANIMOTION_TOOL_NOTES_PATH": str(override)}, clear=False):
+                self.assertEqual(_env.resolve_tool_notes_path(), override)
+
 
 if __name__ == "__main__":
     unittest.main()

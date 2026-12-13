@@ -14,16 +14,19 @@ The outcome is a rendered, QA-verified MP4 whose sets, detached-head rigs, atmos
 - `{skill-root}` is this skill's folder. Run every bundled script as `uv run "{skill-root}/scripts/<name>.py"`.
 - All vision/audio scripts default to `--backend auto` using the installed packs reported by `doctor.py --json`; read a script's `--help` or `comp/shared/*.js` exports for flags and APIs.
 - Starter GPU and rig modules live in `{skill-root}/assets/` (`webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, `rigs.js`) and are copied into `comp/shared/` by `init_project.py`.
+- **Open toolbox:** treat bundled scripts, packs, and runtime modules as a tested starting kit, not a closed list. When the user's medium, licensing, hardware, or creative goal would benefit from a newer open model, library, shader technique, or external tool, research current options and suggest concrete trade-offs — keeping every new install or service opt-in while preserving deterministic, modular outputs.
 
-## Ideation, Preflight & Project Resume
+## Session Start, Tool Notes & Project Resume
 
-If the user is ideating, planning, or creating initial character sheets and look-dev, jump straight into Route 1 (`references/ideation-and-lookdev.md`) and hold environment setup until they move into building, updating, testing, or rendering assets.
+At the start of every fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json --check-updates` (offline-safe, 4s timeout):
 
-When entering production, updates, testing, or QA in a fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json` first:
-
-- If `ok` is false, install missing required dependencies with user approval using the `fix` command reported by `doctor.py` (optional packs and sizes are also listed in `checks`).
-- If `needs_first_run_onboarding` is true, ask one concise setup check covering only `missing_providers` (`image`, `voice`, `music`, `sfx`) and optional local packs, then save once with `uv run "{skill-root}/scripts/doctor.py" --configure` (see `--help` for valid provider values).
-- Before starting fresh, check the target folder for `brief.md`, `script.md`, `<project>/assets/sets/sets.json`, `audio/timeline.json`, `comp/chapters/`, and `qa/`. If the project exists, load the settled tier, FPS, and visual bible from `brief.md` and resume directly at the active gate instead of re-asking settled choices.
+- **Read Annie's living tool notes:** if `tool_notes_exists` is true, read `tool_notes_path` (`~/.local/share/bmad-animotion/tool-notes.md`) to load machine-specific tool lessons, adopted external tools, and recent feature updates. Update this file whenever you adopt a new tool, verify a useful hardware/CLI quirk, or upgrade a tool (never edit installed skill files to store local notes).
+- **Tool updates & changelog awareness:** if `updates_available` is non-empty, mention available upgrades in one line and ask before updating. Whenever a tool is upgraded — or `version_changes` reports a tool changed since the last session — inspect its updated `--help` or release notes for new capabilities or breaking changes, record what matters in `tool-notes.md`, and flag any impact on active projects.
+- **Ideation & planning fast path:** if the user is ideating, planning, or creating initial character sheets and look-dev, jump straight into Route 1 (`references/ideation-and-lookdev.md`) without blocking on missing local packs or onboarding.
+- **Production preflight:** when entering building, updating, testing, or rendering:
+  - If `ok` is false, install missing required dependencies with user approval using the `fix` command reported by `doctor.py` (optional packs and sizes are also listed in `checks`).
+  - If `needs_first_run_onboarding` is true, ask one concise setup check covering only `missing_providers` (`image`, `voice`, `music`, `sfx`) and optional local packs, then save once with `uv run "{skill-root}/scripts/doctor.py" --configure` (see `--help` for valid provider values).
+  - Before starting fresh, check the target folder for `brief.md`, `script.md`, `<project>/assets/sets/sets.json`, `audio/timeline.json`, `comp/chapters/`, and `qa/`. If the project exists, load the settled tier, FPS, and visual bible from `brief.md` and resume directly at the active gate instead of re-asking settled choices.
 
 For a new film, agree on a Craft & Atmosphere Tier before entering Foundry (overridable per subject or scene; draft at `minimal` to lock story and timing, then upgrade in a modular polish pass):
 

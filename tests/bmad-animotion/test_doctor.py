@@ -67,6 +67,64 @@ class TestDoctor(unittest.TestCase):
                 self.assertEqual(rep2["defaults"]["fps"], 30)
                 self.assertEqual(rep2["hardware"]["render_defaults"]["stop_motion_fps"], 30)
 
+    def test_check_updates_detects_newer_versions_and_offline_graceful(self) -> None:
+        installed = {"hyperframes": "0.4.2", "transformers": "4.49.0"}
+        fake_venv = pathlib.Path("/tmp/fake/bin/python")
+
+        def fake_fetch(url: str, timeout: float = 4.0) -> dict:
+            if "npmjs" in url:
+                return {"version": "0.5.0"}
+            return {"info": {"version": "4.49.0"}}
+
+        with mock.patch.object(doctor, "_fetch_json", side_effect=fake_fetch):
+            updates, errors = doctor.check_tool_updates(installed, fake_venv)
+        self.assertEqual(errors, {})
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0]["tool"], "hyperframes")
+        self.assertEqual(updates[0]["latest"], "0.5.0")
+
+        with mock.patch.object(doctor, "_fetch_json", side_effect=OSError("offline")):
+            updates_off, errors_off = doctor.check_tool_updates(installed, fake_venv)
+        self.assertEqual(updates_off, [])
+        self.assertIn("hyperframes", errors_off)
+
+    def test_extract_version_handles_v_prefix_and_ffmpeg_strings(self) -> None:
+        self.assertEqual(doctor.extract_version("v22.15.0"), "22.15.0")
+        self.assertEqual(doctor.extract_version("ffmpeg version 7.1.1 Copyright"), "7.1.1")
+        self.assertEqual(doctor.extract_version("uv 0.13.10"), "0.13.10")
+
+    def test_version_changes_and_tool_notes_path_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            notes_path = pathlib.Path(td) / "tool-notes.md"
+            notes_path.write_text("# Annie Tool Notes\n", encoding="utf-8")
+            cfg_path.write_text(
+                json.dumps({"last_seen_versions": {"hyperframes": "0.4.0", "transformers": "4.48.0"}}),
+                encoding="utf-8",
+            )
+            env = {
+                "ANIMOTION_CONFIG_PATH": str(cfg_path),
+                "ANIMOTION_TOOLS_DIR": str(pathlib.Path(td) / "tools"),
+            }
+            out = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env),
+                mock.patch.object(
+                    doctor,
+                    "detect_installed_versions",
+                    return_value={"hyperframes": "0.5.0", "transformers": "4.48.0"},
+                ),
+            ):
+                with redirect_stdout(out):
+                    doctor.main(["--json", "--no-save-profile"])
+            rep = json.loads(out.getvalue())
+            self.assertEqual(rep["tool_notes_path"], str(notes_path))
+            self.assertTrue(rep["tool_notes_exists"])
+            self.assertEqual(
+                rep["version_changes"],
+                [{"tool": "hyperframes", "previous": "0.4.0", "current": "0.5.0"}],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

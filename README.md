@@ -125,13 +125,13 @@ agy plugin install ./bmad-animotion
 
 After installing the skill, open your AI coding agent in a project folder and ask for **Annie** or **Animotion** (for example, *"Talk to Annie to make a stop-motion short film"*), or invoke `/bmad-animotion`.
 
-On first run, Annie runs `doctor.py` to probe your CPU cores, RAM/VRAM, PyTorch accelerator (`mps`, `cuda`, or `cpu`), and FFmpeg hardware encoder (`videotoolbox`, `nvenc`, or `vaapi`), saves tuned render defaults to `~/.local/share/bmad-animotion/config.json`, asks one concise setup check for your preferred image, voice, music, and SFX providers, and installs only the local model packs you confirm.
+On first run, Annie runs `doctor.py --check-updates` to probe your CPU cores, RAM/VRAM, PyTorch accelerator (`mps`, `cuda`, or `cpu`), FFmpeg hardware encoder (`videotoolbox`, `nvenc`, or `vaapi`), and available tool updates. Machine settings live in `~/.local/share/bmad-animotion/config.json`, and Annie's living tool notes (adopted external tools, newly discovered CLI flags after upgrades, and machine quirks) live beside it in `~/.local/share/bmad-animotion/tool-notes.md` so they persist cleanly across skill updates.
 
 You can also invoke the core CLIs directly with `uv run` (PEP 723 headers resolve dependencies automatically):
 
 ```bash
-# Check hardware profile, installed packs, and active backends
-uv run skills/bmad-animotion/scripts/doctor.py
+# Check hardware profile, installed packs, active backends, and available tool updates
+uv run skills/bmad-animotion/scripts/doctor.py --check-updates
 
 # Install core local models (MIT BiRefNet matting, Depth-Anything-V2-Base, Kokoro TTS, faster-whisper)
 uv run skills/bmad-animotion/scripts/doctor.py --install --pack core
@@ -209,7 +209,7 @@ All skill instructions, BMad module metadata, references, scripts, and GPU runti
 | Path | Role |
 | --- | --- |
 | [SKILL.md](skills/bmad-animotion/SKILL.md) | Annie's persona, preflight/resume check, craft tiers, and workflow routing. |
-| [bmod.toml](skills/bmad-animotion/bmod.toml), [help/routing.toml](skills/bmad-animotion/help/routing.toml), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata (discovery, help routing, update checks, and Annie's party-mode roster entry; inert for standalone installs). |
+| [bmod.toml](skills/bmad-animotion/bmod.toml), [help/](skills/bmad-animotion/help/), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata: discovery, topic help docs (`help/*.md` + `routing.toml`), update checks, and Annie's party-mode roster entry (inert for standalone installs). |
 | [references/ideation-and-lookdev.md](skills/bmad-animotion/references/ideation-and-lookdev.md) | Adaptive creative ideation, Visual Bible (`brief.md`), beat outlines/storyboards, and master Character Reference Sheets & location look-dev. |
 | [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, articulated parts, clean-plating, alpha measurement, and Foundry calibration gates. |
 | [references/lighting-shaders-and-fx.md](skills/bmad-animotion/references/lighting-shaders-and-fx.md) | WebGL2 normal-map lighting, `.cube` 3D LUTs, halation, gate-weave, Three.js 3D particles, and 2D mesh deformation. |

@@ -8,27 +8,33 @@ Preflight doctor, hardware auto-optimizer, modular pack installer, and provider 
 for `bmad-animotion`.
 
 Maintains a portable user-local config at `~/.local/share/bmad-animotion/config.json` (never
-committed to project git repos) containing:
-  - Auto-detected hardware & optimal render defaults (workers, parallel chapters, GPU encode)
-  - User-selected project defaults (`default_fps`) preserved across hardware re-probes
-  - Installed optional local packs (`core`, `cleanplate`, `lighting`, `audio-fx`)
-  - Pluggable creative providers (image generation source, voice pipeline, music, SFX)
+committed to project git repos) and reports Annie's living tool notes path at
+`~/.local/share/bmad-animotion/tool-notes.md`.
+
+Normal runs work completely offline; `--check-updates` optionally queries npm/PyPI over
+`urllib.request` with a 4s timeout and degrades gracefully offline, and `--install` downloads
+user-confirmed local model weights.
 
 Usage:
   uv run "{skill-root}/scripts/doctor.py"
+  uv run "{skill-root}/scripts/doctor.py" --json --check-updates
   uv run "{skill-root}/scripts/doctor.py" --install --pack core,cleanplate
   uv run "{skill-root}/scripts/doctor.py" --configure --image-provider host-agent --voice-provider local-kokoro --music-provider byo-audio --sfx-provider local-ai
-  uv run "{skill-root}/scripts/doctor.py" --json
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from typing import Any
 
 sys.dont_write_bytecode = True
@@ -44,6 +50,7 @@ from _env import (  # noqa: E402
     load_config,
     resolve_config_path,
     resolve_hf_cache,
+    resolve_tool_notes_path,
     resolve_tools_root,
     resolve_venv_python,
     save_config,
@@ -100,6 +107,141 @@ PACK_SPECS = {
 }
 
 LAMA_URL = "https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt"
+
+TRACKED_PYPI_PACKAGES = [
+    ("transformers", "transformers"),
+    ("diffusers", "diffusers"),
+    ("huggingface_hub", "huggingface-hub"),
+    ("torch", "torch"),
+    ("PIL", "pillow"),
+]
+
+_SEMVER_RE = re.compile(r"(?<![\d.])v?(\d+\.\d+(?:\.\d+)?)\b")
+
+
+def extract_version(raw: str) -> str | None:
+    m = _SEMVER_RE.search(raw or "")
+    return m.group(1) if m else None
+
+
+def _version_tuple(ver: str) -> tuple[int, ...]:
+    nums = [int(p) for p in re.findall(r"\d+", ver)]
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
+def is_newer_version(installed: str | None, latest: str | None) -> bool:
+    if not installed or not latest:
+        return False
+    return _version_tuple(latest) > _version_tuple(installed)
+
+
+def _fetch_json(url: str, timeout: float = 4.0) -> dict[str, Any]:
+    req = urllib.request.Request(url, headers={"User-Agent": "bmad-animotion-doctor/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def check_tool_updates(
+    installed_versions: dict[str, str],
+    venv_py: pathlib.Path,
+    timeout: float = 4.0,
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Query npm/PyPI for newer releases of tracked local tools (offline-safe, bounded timeout)."""
+    targets: list[tuple[str, str, str, str, str, str]] = []
+    if installed_versions.get("hyperframes"):
+        targets.append(
+            (
+                "hyperframes",
+                "npm",
+                installed_versions["hyperframes"],
+                "https://registry.npmjs.org/hyperframes/latest",
+                "npm i -D hyperframes@latest",
+                "https://www.npmjs.com/package/hyperframes?activeTab=versions",
+            )
+        )
+    for _, pypi_name in TRACKED_PYPI_PACKAGES:
+        if installed_versions.get(pypi_name):
+            targets.append(
+                (
+                    pypi_name,
+                    "pypi",
+                    installed_versions[pypi_name],
+                    f"https://pypi.org/pypi/{pypi_name}/json",
+                    f'uv pip install --python "{venv_py}" --upgrade {pypi_name}',
+                    f"https://pypi.org/project/{pypi_name}/#history",
+                )
+            )
+
+    updates: list[dict[str, str]] = []
+    errors: dict[str, str] = {}
+
+    def _probe(item: tuple[str, str, str, str, str, str]) -> tuple[dict[str, str] | None, tuple[str, str] | None]:
+        tool, eco, cur, url, upgrade_hint, release_url = item
+        try:
+            data = _fetch_json(url, timeout=timeout)
+            latest = data.get("version") if eco == "npm" else (data.get("info") or {}).get("version")
+            latest_clean = extract_version(str(latest or ""))
+            if is_newer_version(cur, latest_clean):
+                return (
+                    {
+                        "tool": tool,
+                        "ecosystem": eco,
+                        "installed": cur,
+                        "latest": str(latest_clean),
+                        "upgrade_hint": upgrade_hint,
+                        "release_url": release_url,
+                    },
+                    None,
+                )
+            return None, None
+        except (OSError, urllib.error.URLError, json.JSONDecodeError, ValueError) as exc:
+            return None, (tool, str(exc))
+
+    if targets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(targets))) as pool:
+            for upd, err in pool.map(_probe, targets):
+                if upd:
+                    updates.append(upd)
+                if err:
+                    errors[err[0]] = err[1]
+
+    return updates, errors
+
+
+def detect_installed_versions(hf_version_str: str | None, venv_info: dict[str, Any]) -> dict[str, str]:
+    versions: dict[str, str] = {}
+    if hf_version_str:
+        v = extract_version(hf_version_str)
+        if v:
+            versions["hyperframes"] = v
+    for bin_name, flag in (("node", "--version"), ("uv", "--version"), ("ffmpeg", "-version")):
+        path = shutil.which(bin_name)
+        if not path:
+            continue
+        rc, out = run_capture([path, flag], timeout=5)
+        if rc == 0 and out:
+            v = extract_version(out.splitlines()[0])
+            if v:
+                versions[bin_name] = v
+    pkgs = venv_info.get("packages") or {}
+    for import_name, pypi_name in TRACKED_PYPI_PACKAGES:
+        raw = pkgs.get(import_name)
+        if isinstance(raw, str):
+            v = extract_version(raw)
+            if v:
+                versions[pypi_name] = v
+    return versions
+
+
+def diff_version_changes(previous: dict[str, Any], current: dict[str, str]) -> list[dict[str, str]]:
+    changes: list[dict[str, str]] = []
+    for tool, cur in sorted(current.items()):
+        prev = previous.get(tool)
+        if isinstance(prev, str) and prev and prev != cur:
+            changes.append({"tool": tool, "previous": prev, "current": cur})
+    return changes
 
 
 def run_capture(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 30) -> tuple[int, str]:
@@ -282,6 +424,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Sound-effects / ambient foley source (`local-ai` uses AudioLDM2 via --pack audio-fx).",
     )
     ap.add_argument("--default-fps", type=int, choices=(24, 30, 60), default=0, help="Persist default project FPS.")
+    ap.add_argument(
+        "--check-updates",
+        action="store_true",
+        help="Check npm/PyPI for newer versions of tracked tools (offline-safe, 4s timeout).",
+    )
     ap.add_argument("--no-save-profile", action="store_true", help="Do not write hardware profile into config.json.")
     ap.add_argument("--json", action="store_true", help="Emit machine-readable JSON report.")
     args = ap.parse_args(argv)
@@ -368,12 +515,15 @@ def main(argv: list[str] | None = None) -> int:
 
     hf_local = pathlib.Path.cwd() / "node_modules" / ".bin" / ("hyperframes.cmd" if os.name == "nt" else "hyperframes")
     hf_global = shutil.which("hyperframes")
+    hf_version_str: str | None = None
     if hf_local.exists():
         rc, out = run_capture([str(hf_local), "--version"])
-        add("cli:hyperframes", rc == 0, f"{hf_local} ({out.splitlines()[-1] if out else ''})", required=True)
+        hf_version_str = out.splitlines()[-1] if (rc == 0 and out) else None
+        add("cli:hyperframes", rc == 0, f"{hf_local} ({hf_version_str or ''})", required=True)
     elif hf_global:
         rc, out = run_capture([hf_global, "--version"])
-        add("cli:hyperframes", rc == 0, f"{hf_global} ({out.splitlines()[-1] if out else ''})", required=True)
+        hf_version_str = out.splitlines()[-1] if (rc == 0 and out) else None
+        add("cli:hyperframes", rc == 0, f"{hf_global} ({hf_version_str or ''})", required=True)
     else:
         add(
             "cli:hyperframes",
@@ -515,11 +665,31 @@ def main(argv: list[str] | None = None) -> int:
         fix=f"{doctor_cmd} --configure --image-provider host-agent --voice-provider local-kokoro --music-provider byo-audio --sfx-provider local-ai",
     )
 
+    # 7. Tool versions, version-change tracking, optional update check, and Annie's living tool-notes path
+    tool_notes_path = resolve_tool_notes_path()
+    installed_versions = detect_installed_versions(hf_version_str, venv_info)
+    prev_versions = cfg.get("last_seen_versions") or {}
+    version_changes = diff_version_changes(prev_versions, installed_versions)
+    updates_available: list[dict[str, str]] = []
+    update_check_errors: dict[str, str] = {}
+    if args.check_updates:
+        updates_available, update_check_errors = check_tool_updates(installed_versions, venv_py)
+        cfg["last_update_check"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+    merged_versions = dict(prev_versions)
+    merged_versions.update(installed_versions)
+    if merged_versions != prev_versions or args.check_updates:
+        cfg["last_seen_versions"] = merged_versions
+        if not args.no_save_profile and resolve_config_path().exists():
+            save_config(cfg)
+
     req_failed = [c for c in checks if c["required"] and not c["ok"]]
     report = {
         "ok": len(req_failed) == 0,
         "skill_root": str(SKILL_ROOT),
         "config_path": str(resolve_config_path()),
+        "tool_notes_path": str(tool_notes_path),
+        "tool_notes_exists": tool_notes_path.is_file(),
         "tools_root": str(tools_root),
         "hf_cache": str(hf_cache),
         "hardware": hw,
@@ -534,6 +704,11 @@ def main(argv: list[str] | None = None) -> int:
             "audio-fx": sfx_ok,
         },
         "active_backends": active_backends,
+        "installed_versions": installed_versions,
+        "version_changes": version_changes,
+        "updates_checked": bool(args.check_updates),
+        "updates_available": updates_available,
+        "update_check_errors": update_check_errors,
         "checks": checks,
     }
 
@@ -543,6 +718,7 @@ def main(argv: list[str] | None = None) -> int:
         rd = hw["render_defaults"]
         ram_str = f"{hw['ram_gb']} GB RAM" if hw["ram_gb"] is not None else "RAM unknown"
         print(f"bmad-animotion doctor | config={resolve_config_path()}")
+        print(f"tool notes: {tool_notes_path} ({'present' if tool_notes_path.is_file() else 'not created yet'})")
         print(
             f"hardware: {hw['os']} {hw['arch']} | {hw['cpu_cores']} cores | {ram_str} | "
             f"device={hw['device']} | hw_enc={','.join(hw['ffmpeg_hw_encoders']) or 'cpu'}"
@@ -558,6 +734,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{tag}] {c['name']:28s} {c['detail']}")
             if not c["ok"] and c["fix"]:
                 print(f"       fix: {c['fix']}")
+        if version_changes:
+            print("-" * 78)
+            print("VERSION CHANGES SINCE LAST SESSION:")
+            for vc in version_changes:
+                print(f"  - {vc['tool']}: {vc['previous']} -> {vc['current']}")
+        if updates_available:
+            print("-" * 78)
+            print("TOOL UPDATES AVAILABLE:")
+            for upd in updates_available:
+                print(f"  - {upd['tool']}: {upd['installed']} -> {upd['latest']}  ({upd['upgrade_hint']})")
         print("-" * 78)
         print("STATUS:", "READY" if report["ok"] else f"MISSING {len(req_failed)} REQUIRED ITEM(S)")
 

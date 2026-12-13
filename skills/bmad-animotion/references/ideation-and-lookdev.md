@@ -30,7 +30,7 @@ Before exploding any character into Foundry headless bodies, replacement heads, 
   - Favor clear silhouettes and distinct color/value separation between characters and backgrounds.
   - Give speaking characters a natural collar, scarf, neckline, or mechanical seam so replacement heads seat cleanly without exposed skin seams.
   - Decide early which parts truly need articulated motion (arms, legs, tails, wings, wheels, eyes) versus expressive swaps or gentle follow-through — matching the chosen Craft Tier instead of over-rigging every detail.
-- **Source-agnostic creation:** if the user uses `host-agent` or a local image generator, generate concept sheets directly and inspect them together via `read_file` to iterate; if the user is drawing or photographing physical crafts (`byo-manual`), give them a concise shot/sheet checklist (flat neutral lighting, neutral backdrop, consistent distance) and review their drops together.
+- **Source-agnostic creation & open toolbox:** if the user uses `host-agent` or a local image generator, generate concept sheets directly and inspect them together via `read_file` to iterate; if the user is drawing or photographing physical crafts (`byo-manual`), give them a concise shot/sheet checklist (flat neutral lighting, neutral backdrop, consistent distance) and review their drops together. If the user's medium, style, or workflow would benefit from external or specialized tools outside the bundled defaults, research options and propose trade-offs — recording any adopted tool in `~/.local/share/bmad-animotion/tool-notes.md`.
 
 ## 4. Clean Stop or Handoff to Production
 

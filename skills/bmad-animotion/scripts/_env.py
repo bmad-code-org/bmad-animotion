@@ -34,6 +34,13 @@ def resolve_config_path() -> pathlib.Path:
     return DEFAULT_CONFIG_PATH
 
 
+def resolve_tool_notes_path() -> pathlib.Path:
+    env_notes = os.environ.get("ANIMOTION_TOOL_NOTES_PATH")
+    if env_notes:
+        return pathlib.Path(env_notes).expanduser()
+    return resolve_config_path().parent / "tool-notes.md"
+
+
 def load_config() -> dict[str, Any]:
     cfg_path = resolve_config_path()
     if not cfg_path.exists():
