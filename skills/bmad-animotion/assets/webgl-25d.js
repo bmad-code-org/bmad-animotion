@@ -40,6 +40,7 @@ uniform vec3  uAmbientLight;   // base ambient multiplier when normal lighting a
 
 uniform int   uHasLut;
 uniform float uLutStrength;    // 0..1 blend with 3D .cube LUT
+uniform float uLutSize;        // LUT grid dimension (e.g. 17, 33, 65) for half-texel alignment
 
 uniform vec2  uCamCenter;      // normalized 0..1 focal center
 uniform float uZoom;           // >= 1.0
@@ -198,9 +199,11 @@ void main() {
   col.r *= (1.0 + uWarmth * 0.035);
   col.b *= (1.0 - uWarmth * 0.030);
 
-  // Optional 3D .cube LUT film grade
+  // Optional 3D .cube LUT film grade (half-texel scale & bias avoids endpoint clamping error)
   if (uHasLut == 1 && uLutStrength > 0.001) {
-    vec3 lutCol = texture(uLut, clamp(col, 0.0, 1.0)).rgb;
+    float sz = max(2.0, uLutSize);
+    vec3 lutCoord = (clamp(col, 0.0, 1.0) * (sz - 1.0) + 0.5) / sz;
+    vec3 lutCol = texture(uLut, lutCoord).rgb;
     col = mix(col, lutCol, clamp(uLutStrength, 0.0, 1.0));
   }
 
@@ -277,7 +280,7 @@ export class WebGL25DStage {
     for (const name of [
       "uColor", "uDepth", "uNormal", "uLut",
       "uHasNormal", "uLightCount", "uLightPos", "uLightColor", "uAmbientLight",
-      "uHasLut", "uLutStrength",
+      "uHasLut", "uLutStrength", "uLutSize",
       "uCamCenter", "uZoom", "uParallax",
       "uPivotDepth", "uFocusDepth", "uBokeh", "uDirBlur",
       "uExposure", "uWarmth", "uVignette", "uHalation", "uGateWeave", "uGrain",
@@ -291,6 +294,7 @@ export class WebGL25DStage {
     this.normalTex = this._makeTexture(false);
     this.lutTex = this._makeDefaultLut3D();
     this._hasLut = false;
+    this._lutSize = 2;
     this._lastColorKey = null;
     this._lastDepthKey = null;
     this._lastNormalKey = null;
@@ -355,6 +359,7 @@ export class WebGL25DStage {
   setCubeLUT(cubeText) {
     if (!cubeText) {
       this._hasLut = false;
+      this._lutSize = 2;
       return;
     }
     const { size, data } = parseCubeLUT(cubeText);
@@ -362,6 +367,7 @@ export class WebGL25DStage {
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     this._hasLut = true;
+    this._lutSize = size;
   }
 
   render(colorSource, depthSource, depthKey, params = {}) {
@@ -438,6 +444,7 @@ export class WebGL25DStage {
     gl.uniform1i(this.u.uLut, 3);
     gl.uniform1i(this.u.uHasLut, this._hasLut ? 1 : 0);
     gl.uniform1f(this.u.uLutStrength, params.lutStrength ?? (this._hasLut ? 0.85 : 0.0));
+    gl.uniform1f(this.u.uLutSize, this._lutSize);
 
     const cx = params.cx ?? 0.5;
     const cy = params.cy ?? 0.5;

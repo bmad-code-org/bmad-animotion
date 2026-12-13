@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=1.26", "pillow>=10.0"]
+# ///
 """
 Foundry isolated rig & pose calibration proof generator for bmad-animotion.
 
-Works for any medium, creature, puppet, or contraption:
-  1. `--mode bones`:
-     - Renders a LARGE 2x-zoomed sprite grid (`--out-pivots`) with every pivot,
-       end/ankle, socket, and unmirror_rect crosshair overlaid so off-center
-       joints are immediately visible before animating.
-     - Computes and prints each limb's true natural bone axis angle
-       `atan2(end - pivot)` and flags any limb tilted away from 90 deg so IK
-       rotations subtract the true rest angle rather than hardcoding -90 deg.
-     - Optionally renders a LARGE 1:1 articulated 6-pose stress sheet
-       (`--out-stress`) testing neutral stand, horizontal flip (badge check),
-       arm raise, deep bend, and mid-stride walks on a studio floor grid.
-  2. `--mode tier-a`:
-     - Renders every Tier A pose at LARGE scale side-by-side unflipped and
-       flipped, stamping declared `natural_facing` arrows, `framing` tags,
-       mouth/eye/grille/unmirror_rect crosshairs, and foot contact points so
-       wrong facing metadata, backwards badges, and off-eye blinks are caught
-       before any scene exists.
+Modes:
+  1. `--mode detached`:
+     Composites every detached replacement head (`closed`, `mid`, `wide`, `o`, `blink`, expressions)
+     onto every headless body pose in `detached_rigs.json` (unflipped + flipped with `unmirror_rect`
+     and `boots` ground-contact crosshairs), writing standalone zoomed tight crops (`--save-singles --upscale 2`)
+     for direct 1:1 / 2x visual inspection before writing scenes.
+  2. `--mode bones`:
+     Renders a 2x-zoomed sprite pivot crosshair sheet (`--out-pivots`), prints each limb's true rest
+     bone axis `atan2(end - pivot)`, and optionally renders a 1:1 6-pose articulated IK stress sheet
+     (`--out-stress`).
+  3. `--mode tier-a`:
+     Legacy pose facing/landmark sheet for single-body `tier_a_faces.json` specs.
+
+Outputs clean JSON on stdout (progress logs go to stderr).
 """
 from __future__ import annotations
 
@@ -26,13 +27,13 @@ import argparse
 import json
 import math
 import pathlib
+import re
+import sys
 
-from _env import ensure_venv_python
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-
-import numpy as np
-from PIL import Image, ImageDraw
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 
 def resolve_path(raw: str, assets_root: pathlib.Path, json_dir: pathlib.Path) -> pathlib.Path | None:
@@ -43,10 +44,11 @@ def resolve_path(raw: str, assets_root: pathlib.Path, json_dir: pathlib.Path) ->
         cand = base / raw
         if cand.exists():
             return cand
-        if raw.startswith("foundry/"):
-            cand2 = base / raw[len("foundry/") :]
-            if cand2.exists():
-                return cand2
+        for prefix in ("foundry/", "assets/"):
+            if raw.startswith(prefix):
+                cand2 = base / raw[len(prefix) :]
+                if cand2.exists():
+                    return cand2
     return None
 
 
@@ -88,7 +90,7 @@ def mat_mul(a: list[float], b: list[float]) -> list[float]:
 def mat_inv(m: list[float]) -> list[float]:
     det = m[0] * m[3] - m[1] * m[2]
     if abs(det) < 1e-9:
-        return [1, 0, 0, 1, 0, 0]
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     inv = 1.0 / det
     return [
         m[3] * inv,
@@ -123,27 +125,194 @@ def paste_transformed(dst: Image.Image, src: Image.Image, mat: list[float], dark
         arr[:, :, :3] *= darken
         src = Image.fromarray(arr.clip(0, 255).astype(np.uint8), mode="RGBA")
     inv = mat_inv(mat)
-    # PIL AFFINE uses (a, b, c, d, e, f) mapping output (x, y) -> input (ax + by + c, dx + ey + f)
     coeffs = (inv[0], inv[2], inv[4], inv[1], inv[3], inv[5])
     warped = src.transform(dst.size, Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BICUBIC)
     dst.alpha_composite(warped)
 
 
+def _compose_detached_frame(
+    body_img: Image.Image,
+    head_img: Image.Image,
+    b_spec: dict,
+    head_spec: dict,
+    *,
+    head_behind_collar: bool,
+    flip_x: bool,
+    show_guides: bool,
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """Mount a detached replacement head onto its headless body and return `(full_img, head_crop_box)`."""
+    bw, bh = body_img.size
+    hw, hh = head_img.size
+    hs = float(b_spec.get("head_scale", 1.0))
+    body_needs_flip = b_spec.get("natural_facing") == "left"
+    neck_x = (bw - float(b_spec["neck_socket"][0])) if body_needs_flip else float(b_spec["neck_socket"][0])
+    neck_y = float(b_spec["neck_socket"][1])
+    px, py = float(head_spec["neck_pivot"][0]), float(head_spec["neck_pivot"][1])
+
+    pad = max(120, int(round(max(hw, hh) * hs)))
+    cw = bw + pad * 2
+    ch = bh + pad * 2
+    ox = pad
+    oy = pad
+    canvas = Image.new("RGBA", (cw, ch), (34, 37, 44, 255))
+
+    body_draw = body_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if body_needs_flip else body_img.copy()
+    head_w = max(1, int(round(hw * hs)))
+    head_h = max(1, int(round(hh * hs)))
+    head_draw = head_img.resize((head_w, head_h), Image.Resampling.LANCZOS)
+    hx = int(round(ox + neck_x - px * hs))
+    hy = int(round(oy + neck_y - py * hs))
+
+    def _draw_body() -> None:
+        canvas.alpha_composite(body_draw, (ox, oy))
+
+    def _draw_head() -> None:
+        canvas.alpha_composite(head_draw, (hx, hy))
+
+    if head_behind_collar:
+        _draw_head()
+        _draw_body()
+    else:
+        _draw_body()
+        _draw_head()
+
+    if flip_x:
+        canvas = canvas.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        # Re-composite unmirror_rect cleanly so badges stay readable when flipped.
+        badge = b_spec.get("unmirror_rect")
+        if badge:
+            bx, by, bbw, bbh = [int(round(v)) for v in badge]
+            crop_b = body_img.crop((bx, by, bx + bbw, by + bbh))
+            bx_on_norm = (bw - (bx + bbw)) if body_needs_flip else bx
+            fx = cw - (ox + bx_on_norm + bbw)
+            fy = oy + by
+            canvas.alpha_composite(crop_b, (fx, fy))
+
+    if show_guides:
+        dr = ImageDraw.Draw(canvas)
+        nx_g = (cw - (ox + neck_x)) if flip_x else (ox + neck_x)
+        draw_crosshair(dr, nx_g, oy + neck_y, (80, 255, 140), "neck")
+        for b_idx, boot in enumerate(b_spec.get("boots", [])):
+            bx0, sy0 = float(boot[0]), float(boot[1])
+            bx_norm = (bw - bx0) if body_needs_flip else bx0
+            bx_g = (cw - (ox + bx_norm)) if flip_x else (ox + bx_norm)
+            draw_crosshair(dr, bx_g, oy + sy0, (255, 195, 65), f"sole{b_idx}")
+
+    # Tight head + collar bounding box for standalone 2x inspection.
+    margin = max(24, int(round(max(head_w, head_h) * 0.22)))
+    if flip_x:
+        c_x0 = max(0, cw - (hx + head_w) - margin)
+        c_x1 = min(cw, cw - hx + margin)
+    else:
+        c_x0 = max(0, hx - margin)
+        c_x1 = min(cw, hx + head_w + margin)
+    c_y0 = max(0, hy - margin)
+    c_y1 = min(ch, hy + head_h + int(margin * 1.4))
+    return canvas, (c_x0, c_y0, c_x1, c_y1)
+
+
+def run_detached_mode(args: argparse.Namespace) -> int:
+    rig_path = pathlib.Path(args.rig_json).resolve()
+    assets_root = pathlib.Path(args.assets_root).resolve()
+    out_dir = pathlib.Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    singles_dir = out_dir / "singles"
+    if args.save_singles:
+        singles_dir.mkdir(parents=True, exist_ok=True)
+
+    data = json.loads(rig_path.read_text(encoding="utf-8"))
+    char_keys = [args.char] if args.char else list(data.keys())
+    for ck in char_keys:
+        if ck not in data:
+            raise SystemExit(f"Character '{ck}' not found in {rig_path}. Available: {list(data.keys())}")
+
+    written_singles: list[str] = []
+    written_full: list[str] = []
+    upscale = max(1.0, float(args.upscale))
+
+    for ck in char_keys:
+        cspec = data[ck]
+        bodies = cspec.get("bodies") or {}
+        head_spec = cspec.get("head") or {}
+        head_dir = cspec.get("head_dir", "")
+        head_names = cspec.get("head_names") or ["closed"]
+        head_behind = bool(cspec.get("head_behind_collar", False))
+        if not bodies:
+            raise SystemExit(f"Character '{ck}' has no 'bodies' entries in {rig_path}")
+
+        loaded_heads: dict[str, Image.Image] = {}
+        for hn in head_names:
+            raw_h = f"{head_dir}/{hn}.png" if head_dir else f"{hn}.png"
+            hp = resolve_path(raw_h, assets_root, rig_path.parent)
+            if not hp:
+                raise SystemExit(f"Missing replacement head image for {ck}/{hn}: {raw_h}")
+            loaded_heads[hn] = Image.open(hp).convert("RGBA")
+
+        for bname, bspec in bodies.items():
+            raw_b = bspec.get("img") or bspec.get("file")
+            if not raw_b:
+                raise SystemExit(f"Body '{ck}/{bname}' missing 'img' path in {rig_path}")
+            bp = resolve_path(raw_b, assets_root, rig_path.parent)
+            if not bp:
+                raise SystemExit(f"Missing body image for {ck}/{bname}: {raw_b}")
+            body_img = Image.open(bp).convert("RGBA")
+
+            for flip_x in (False, True):
+                flip_tag = "flip" if flip_x else "nat"
+                for hn in head_names:
+                    full_img, box = _compose_detached_frame(
+                        body_img,
+                        loaded_heads[hn],
+                        bspec,
+                        head_spec,
+                        head_behind_collar=head_behind,
+                        flip_x=flip_x,
+                        show_guides=args.show_joints,
+                    )
+                    safe_base = re.sub(r"[^a-z0-9]+", "_", f"{ck}_{bname}_{flip_tag}_{hn}".lower()).strip("_")
+                    if hn == head_names[0]:
+                        fp = out_dir / f"{safe_base}_full.jpg"
+                        full_img.convert("RGB").save(fp, quality=94)
+                        written_full.append(str(fp))
+                    if args.save_singles:
+                        crop = full_img.crop(box)
+                        if upscale > 1.01:
+                            crop = crop.resize(
+                                (int(round(crop.width * upscale)), int(round(crop.height * upscale))),
+                                Image.Resampling.BICUBIC,
+                            )
+                        sp = singles_dir / f"{safe_base}_{upscale:.0f}x.jpg"
+                        crop.convert("RGB").save(sp, quality=95)
+                        written_singles.append(str(sp))
+
+    report = {
+        "mode": "detached",
+        "rig_json": str(rig_path),
+        "characters": char_keys,
+        "upscale": upscale,
+        "full_plates": written_full,
+        "singles": written_singles,
+    }
+    print(f"Wrote {len(written_full)} full plate(s) and {len(written_singles)} standalone crop(s) -> {out_dir}", file=sys.stderr)
+    print(json.dumps(report, indent=2))
+    return 0
+
+
 def run_bones_mode(args: argparse.Namespace) -> int:
     rig_path = pathlib.Path(args.rig_json).resolve()
     assets_root = pathlib.Path(args.assets_root).resolve()
-    rig = json.loads(rig_path.read_text())
+    rig = json.loads(rig_path.read_text(encoding="utf-8"))
     parts = rig["parts"]
 
-    # 1. Build 2x-zoomed pivot verification sheet
     loaded: dict[str, Image.Image] = {}
     max_w, max_h = 0, 0
-    report: dict = {"parts": {}, "warnings": []}
+    report: dict = {"mode": "bones", "out_pivots": str(args.out_pivots), "parts": {}, "warnings": []}
 
     for name, spec in parts.items():
-        p = resolve_path(spec["img"], assets_root, rig_path.parent)
+        raw_img = spec.get("img") or spec.get("file") or f"{rig.get('parts_dir', 'puppets')}/{name}.png"
+        p = resolve_path(raw_img, assets_root, rig_path.parent)
         if not p:
-            raise SystemExit(f"Missing part image for '{name}': {spec['img']}")
+            raise SystemExit(f"Missing part image for '{name}': {raw_img}")
         im = Image.open(p).convert("RGBA")
         loaded[name] = im
         max_w = max(max_w, im.width)
@@ -204,7 +373,7 @@ def run_bones_mode(args: argparse.Namespace) -> int:
             draw_crosshair(dr, ox + s[0] * zoom, oy + s[1] * zoom, (255, 180, 40), f"sole {s}")
         for sname, spt in spec.get("sockets", {}).items():
             draw_crosshair(dr, ox + spt[0] * zoom, oy + spt[1] * zoom, (60, 230, 255), f"{sname}")
-        badge = spec.get("unmirror_rect") or spec.get("bmad_badge_rect")
+        badge = spec.get("unmirror_rect")
         if badge:
             bx, by, bw, bh = badge
             dr.rectangle((ox + bx * zoom, oy + by * zoom, ox + (bx + bw) * zoom, oy + (by + bh) * zoom), outline=(255, 240, 40), width=3)
@@ -212,15 +381,26 @@ def run_bones_mode(args: argparse.Namespace) -> int:
     out_piv = pathlib.Path(args.out_pivots)
     out_piv.parent.mkdir(parents=True, exist_ok=True)
     sheet.convert("RGB").save(out_piv, quality=94)
-    print(f"Wrote 2x bone pivot sheet -> {out_piv}")
+    print(f"Wrote 2x bone pivot sheet -> {out_piv}", file=sys.stderr)
 
-    # 2. Optional 1:1 6-pose articulated stress sheet (for standard humanoid/biped kits)
-    req_biped = {"pelvis", "torso", "upper_arm", "thigh"}
-    shin_key = "shin" if "shin" in parts else ("shin_boot" if "shin_boot" in parts else None)
-    boot_key = "boot" if "boot" in parts else None
-    forearm_key = "forearm_open" if "forearm_open" in parts else next((k for k in parts if k.startswith("forearm")), None)
-    head_key = "head_3q" if "head_3q" in parts else next((k for k in parts if k.startswith("head")), None)
-    if args.out_stress and req_biped.issubset(parts.keys()) and shin_key and forearm_key and head_key:
+    if args.out_stress:
+        req_biped = {"pelvis", "torso", "upper_arm", "thigh"}
+        shin_key = "shin" if "shin" in parts else ("shin_boot" if "shin_boot" in parts else None)
+        boot_key = "boot" if "boot" in parts else None
+        forearm_key = "forearm_open" if "forearm_open" in parts else next((k for k in parts if k.startswith("forearm")), None)
+        head_key = "head_3q" if "head_3q" in parts else next((k for k in parts if k.startswith("head")), None)
+        missing_biped = sorted(req_biped - set(parts.keys()))
+        if not shin_key:
+            missing_biped.append("shin/shin_boot")
+        if not forearm_key:
+            missing_biped.append("forearm*")
+        if not head_key:
+            missing_biped.append("head*")
+        if missing_biped:
+            raise SystemExit(
+                f"--out-stress requires standard biped part keys; missing: {', '.join(missing_biped)}"
+            )
+
         pw, ph = 540, 620
         stress_poses = [
             ("1. Stand Right", False, 0, -20, 0, 24, 0, -34, 120, 64, 112),
@@ -252,7 +432,6 @@ def run_bones_mode(args: argparse.Namespace) -> int:
         for idx, (label, flip_x, pdy, nfdx, nflift, ffdx, fflift, nadx, nady, fadx, fady) in enumerate(stress_poses):
             tile = Image.new("RGBA", (pw, ph), (218, 220, 224, 255))
             tdr = ImageDraw.Draw(tile)
-            # Studio grid + floor baseline
             for gx in range(0, pw, 40):
                 tdr.line((gx, 0, gx, ph), fill=(200, 202, 208, 255), width=1)
             for gy in range(0, ph, 40):
@@ -305,7 +484,6 @@ def run_bones_mode(args: argparse.Namespace) -> int:
                     mat_mul(mat_s(sc, sc), mat_t(-bspec["pivot"][0], -bspec["pivot"][1])),
                 )
 
-            # Draw Z-order stack
             paste_transformed(tile, loaded["upper_arm"], mat_mul(stage, make_limb_mat(sh_f[0], sh_f[1], f_arm[0], parts["upper_arm"])), 0.84)
             paste_transformed(tile, loaded[forearm_key], mat_mul(stage, make_limb_mat(f_arm[2], f_arm[3], f_arm[1], parts[forearm_key])), 0.84)
             paste_transformed(tile, loaded["thigh"], mat_mul(stage, make_limb_mat(hip_f[0], hip_f[1], f_leg[0], parts["thigh"])), 0.84)
@@ -315,25 +493,11 @@ def run_bones_mode(args: argparse.Namespace) -> int:
                 f_ank = mat_pt(f_shin_m, *shin_end)
                 paste_transformed(tile, loaded[boot_key], mat_mul(stage, make_boot_mat(f_ank[0], f_ank[1], 0.0, parts[boot_key])), 0.84)
 
-            if "windup_key" in parts and "key_hub" in t_spec.get("sockets", {}):
-                kh = mat_pt(torso_m, *t_spec["sockets"]["key_hub"])
-                ks = parts["windup_key"]
-                key_rot_deg = float(ks.get("rest_rot_deg", -45.0))
-                key_m = mat_mul(
-                    stage,
-                    mat_mul(
-                        mat_mul(mat_t(kh[0], kh[1]), mat_r(math.radians(key_rot_deg))),
-                        mat_mul(mat_s(ks["scale"], ks["scale"]), mat_t(-ks["pivot"][0], -ks["pivot"][1])),
-                    ),
-                )
-                paste_transformed(tile, loaded["windup_key"], key_m)
-
             paste_transformed(tile, loaded["pelvis"], mat_mul(stage, pelvis_m))
             torso_w = mat_mul(stage, torso_m)
             paste_transformed(tile, loaded["torso"], torso_w)
 
-            # Un-mirror badge full coverage if flipped
-            badge = t_spec.get("unmirror_rect") or t_spec.get("bmad_badge_rect")
+            badge = t_spec.get("unmirror_rect")
             if flip_x and badge:
                 bx, by, bw, bh = badge
                 bc = mat_pt(torso_w, bx + bw * 0.5, by + bh * 0.5)
@@ -354,7 +518,7 @@ def run_bones_mode(args: argparse.Namespace) -> int:
             paste_transformed(tile, loaded[forearm_key], mat_mul(stage, make_limb_mat(n_arm[2], n_arm[3], n_arm[1], parts[forearm_key])))
 
             if args.show_joints:
-                for jname, jpt in [
+                for _, jpt in [
                     ("shN", sh_n), ("elN", (n_arm[2], n_arm[3])), ("hipN", hip_n),
                     ("knN", (n_leg[2], n_leg[3])), ("shF", sh_f), ("knF", (f_leg[2], f_leg[3])),
                 ]:
@@ -368,7 +532,8 @@ def run_bones_mode(args: argparse.Namespace) -> int:
         out_st = pathlib.Path(args.out_stress)
         out_st.parent.mkdir(parents=True, exist_ok=True)
         s_grid.convert("RGB").save(out_st, quality=94)
-        print(f"Wrote 1:1 6-pose rig stress sheet -> {out_st}")
+        report["out_stress"] = str(out_st)
+        print(f"Wrote 1:1 6-pose rig stress sheet -> {out_st}", file=sys.stderr)
 
     print(json.dumps(report, indent=2))
     return 0
@@ -377,14 +542,13 @@ def run_bones_mode(args: argparse.Namespace) -> int:
 def run_tier_a_mode(args: argparse.Namespace) -> int:
     poses_path = pathlib.Path(args.poses_json).resolve()
     assets_root = pathlib.Path(args.assets_root).resolve()
-    cfg = json.loads(poses_path.read_text())
+    cfg = json.loads(poses_path.read_text(encoding="utf-8"))
     char_key = args.char
     if char_key not in cfg:
         raise SystemExit(f"Character '{char_key}' not found in {poses_path}. Keys: {list(cfg.keys())}")
     cspec = cfg[char_key]
     poses = cspec.get("poses", {})
 
-    # Render each pose unflipped + flipped side by side at large scale (cell 480x560)
     cw, ch = 480, 560
     rows = len(poses)
     sheet = Image.new("RGBA", (cw * 2, ch * rows), (36, 38, 44, 255))
@@ -396,7 +560,6 @@ def run_tier_a_mode(args: argparse.Namespace) -> int:
         if not p:
             raise SystemExit(f"Could not find pose image for {char_key}/{pname}: {img_raw}")
         im = Image.open(p).convert("RGBA")
-        # Fit into 440x480 preserving aspect ratio
         sc = min(430.0 / im.width, 470.0 / im.height, 1.0)
         dw, dh = int(round(im.width * sc)), int(round(im.height * sc))
         im_rs = im.resize((dw, dh), Image.Resampling.LANCZOS)
@@ -417,16 +580,16 @@ def run_tier_a_mode(args: argparse.Namespace) -> int:
             ox = x0 + (cw - dw) // 2
             oy = y0 + ch - 24 - dh
             sheet.alpha_composite(img_draw, (ox, oy))
-            # If flipped and unmirror_rect is defined, composite un-mirrored badge preview so seam is testable!
             badge = pspec.get("unmirror_rect")
             if is_flip and badge:
                 bx, by, bw, bh = badge
-                crop_b = im.crop((bx, by, bx + bw, by + bh)).resize((max(1, int(round(bw * sc))), max(1, int(round(bh * sc)))), Image.Resampling.LANCZOS)
+                crop_b = im.crop((bx, by, bx + bw, by + bh)).resize(
+                    (max(1, int(round(bw * sc))), max(1, int(round(bh * sc)))), Image.Resampling.LANCZOS
+                )
                 fx_center = (im.width - (bx + bw * 0.5)) * sc
                 fy_center = (by + bh * 0.5) * sc
                 sheet.alpha_composite(crop_b, (int(round(ox + fx_center - crop_b.width * 0.5)), int(round(oy + fy_center - crop_b.height * 0.5))))
 
-            # Overlay annotated landmarks on unflipped view
             if not is_flip:
                 if "mouth" in pspec:
                     mx, my = pspec["mouth"]
@@ -452,23 +615,31 @@ def run_tier_a_mode(args: argparse.Namespace) -> int:
     out_p = pathlib.Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     sheet.convert("RGB").save(out_p, quality=94)
-    print(f"Wrote Tier A facing/badge/landmark proof sheet -> {out_p}")
+    print(f"Wrote pose calibration sheet -> {out_p}", file=sys.stderr)
+    print(json.dumps({"mode": "tier-a", "char": char_key, "poses": list(poses.keys()), "out": str(out_p)}, indent=2))
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Foundry isolated rig & pose calibration verifier.")
-    ap.add_argument("--mode", required=True, choices=["bones", "tier-a"])
-    ap.add_argument("--rig-json", help="Path to articulated rig JSON (bones mode).")
-    ap.add_argument("--poses-json", help="Path to Tier A poses JSON (tier-a mode).")
-    ap.add_argument("--char", help="Character key inside poses JSON (tier-a mode).")
+    ap.add_argument("--mode", required=True, choices=["detached", "bones", "tier-a"])
+    ap.add_argument("--rig-json", help="Path to detached_rigs.json (detached mode) or articulated rig JSON (bones mode).")
+    ap.add_argument("--poses-json", help="Path to legacy single-body poses JSON (tier-a mode).")
+    ap.add_argument("--char", default="", help="Character key (optional in detached mode, required in tier-a mode).")
     ap.add_argument("--assets-root", default="assets", help="Assets base directory.")
+    ap.add_argument("--out-dir", help="Output directory for detached mode full plates and standalone crops.")
+    ap.add_argument("--save-singles", action="store_true", help="Write standalone zoomed head/collar crops in detached mode.")
+    ap.add_argument("--upscale", type=float, default=2.0, help="Upscale factor for standalone detached crops (default 2.0).")
     ap.add_argument("--out-pivots", help="Output 2x pivot crosshair sheet (bones mode).")
     ap.add_argument("--out-stress", help="Optional 1:1 6-pose stress sheet (bones mode).")
-    ap.add_argument("--show-joints", action="store_true", help="Overlay red hinge markers on stress sheet.")
+    ap.add_argument("--show-joints", action="store_true", help="Overlay joint/neck/sole crosshairs.")
     ap.add_argument("--out", help="Output proof sheet path (tier-a mode).")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
+    if args.mode == "detached":
+        if not args.rig_json or not args.out_dir:
+            raise SystemExit("--rig-json and --out-dir are required in detached mode.")
+        return run_detached_mode(args)
     if args.mode == "bones":
         if not args.rig_json or not args.out_pivots:
             raise SystemExit("--rig-json and --out-pivots are required in bones mode.")

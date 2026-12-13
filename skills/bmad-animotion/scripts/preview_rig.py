@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """
 Interactive Local Foundry Rig & Animation Routine Inspector for `bmad-animotion`.
 
-Zero extra dependencies (Python stdlib `http.server` + bundled `resources/rigs.js` & `utils.js`).
+Zero extra dependencies (Python stdlib `http.server` + bundled `assets/rigs.js` & `utils.js`).
 Loads either a Detached-Head rig JSON (`detached_rigs.json`) or an Articulated 2-Bone IK rig JSON
 (`*_rig.json`) and serves a dark-studio inspection UI with live animation routines, 1x/2x/3x zoom,
 flip toggle, socket crosshairs, and background alpha swatches.
 
 Examples:
-  # Inspect detached-head cast (bodies, expressions, wardrobe swaps, speech loop):
-  python3 <SKILL_DIR>/scripts/preview_rig.py \
-    --rig assets/puppets/detached_rigs.json --assets-root assets
+  # Auto-discover rig from a project directory:
+  uv run "{skill-root}/scripts/preview_rig.py" --project ./my-film --port 8765
 
-  # Inspect an articulated 2-bone IK rig (walk cycle, knee squat, arm reach, flip badge check):
-  python3 <SKILL_DIR>/scripts/preview_rig.py \
-    --rig assets/puppets/hero_rig.json --assets-root assets --port 8765
+  # Inspect a specific detached-head or articulated rig JSON:
+  uv run "{skill-root}/scripts/preview_rig.py" \
+    --rig assets/puppets/detached_rigs.json --assets-root assets
 """
 from __future__ import annotations
 
@@ -24,9 +27,16 @@ import http.server
 import json
 import pathlib
 import socketserver
+import sys
 import webbrowser
 
-from _env import SKILL_ROOT
+sys.dont_write_bytecode = True
+
+_SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _env import SKILL_ROOT  # noqa: E402
 
 HTML_APP = r"""<!DOCTYPE html>
 <html lang="en">
@@ -181,7 +191,7 @@ async function init() {
     const imgs = {};
     const darkImgs = {};
     for (const [k, spec] of Object.entries(rigData.parts)) {
-      const url = resolveAssetUrl(spec.file || `${rigData.parts_dir || "puppets"}/${k}.png`);
+      const url = resolveAssetUrl(spec.img || spec.file || `${rigData.parts_dir || "puppets"}/${k}.png`);
       try {
         imgs[k] = await loadImage(url);
         darkImgs[k] = createBrightnessVariant(imgs[k], 0.84, [18, 22, 34], 0.08);
@@ -544,8 +554,9 @@ class RigInspectorHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _serve_file(self, root: pathlib.Path, rel_path: str) -> None:
-        safe = (root / rel_path.lstrip("/")).resolve()
-        if not str(safe).startswith(str(root.resolve())) or not safe.is_file():
+        resolved_root = root.resolve()
+        safe = (resolved_root / rel_path.lstrip("/")).resolve()
+        if not safe.is_relative_to(resolved_root) or not safe.is_file():
             self._send_bytes(b"Not found", "text/plain", 404)
             return
         ext = safe.suffix.lower()
@@ -571,23 +582,53 @@ class RigInspectorHandler(http.server.SimpleHTTPRequestHandler):
             }
             self._send_bytes(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8")
         elif path.startswith("/resources/"):
-            self._serve_file(SKILL_ROOT / "resources", path[len("/resources/") :])
+            self._serve_file(SKILL_ROOT / "assets", path[len("/resources/") :])
         elif path.startswith("/assets/"):
             self._serve_file(self.assets_root, path[len("/assets/") :])
         else:
             self._send_bytes(b"Not found", "text/plain", 404)
 
 
-def main() -> int:
+def resolve_rig_and_assets(
+    project: str, rig: str, assets_root: str
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Resolve rig JSON and assets root from `--rig` or auto-discovered `--project`."""
+    if rig:
+        rig_path = pathlib.Path(rig).expanduser().resolve()
+        if project and assets_root == "assets":
+            a_root = (pathlib.Path(project).expanduser().resolve() / "assets").resolve()
+        else:
+            a_root = pathlib.Path(assets_root).expanduser().resolve()
+        return rig_path, a_root
+    if project:
+        proj = pathlib.Path(project).expanduser().resolve()
+        a_root = (proj / "assets").resolve()
+        puppets_dir = a_root / "puppets"
+        candidates = [
+            puppets_dir / "detached_rigs.json",
+            puppets_dir / "rig.json",
+            *(sorted(puppets_dir.glob("*_rig*.json")) if puppets_dir.is_dir() else []),
+            *(sorted(puppets_dir.glob("*.json")) if puppets_dir.is_dir() else []),
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return cand.resolve(), a_root
+        raise SystemExit(
+            f"No rig JSON found under {puppets_dir}. Pass --rig <path> explicitly or create assets/puppets/detached_rigs.json."
+        )
+    raise SystemExit("Provide either --rig <path-to-rig.json> or --project <project-dir>.")
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Launch the local Foundry Rig & Routine Inspector UI.")
-    ap.add_argument("--rig", required=True, help="Path to detached_rigs.json or articulated *_rig.json.")
+    ap.add_argument("--project", default="", help="Project root directory (auto-discovers assets/puppets/*.json).")
+    ap.add_argument("--rig", default="", help="Path to detached_rigs.json or articulated *_rig.json.")
     ap.add_argument("--assets-root", default="assets", help="Assets root directory referenced by the rig JSON.")
     ap.add_argument("--port", type=int, default=8765, help="Local HTTP port (default 8765; 0 picks random free port).")
     ap.add_argument("--no-open", action="store_true", help="Do not auto-open the system web browser.")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    rig_path = pathlib.Path(args.rig).expanduser().resolve()
-    assets_root = pathlib.Path(args.assets_root).expanduser().resolve()
+    rig_path, assets_root = resolve_rig_and_assets(args.project, args.rig, args.assets_root)
     if not rig_path.exists():
         raise SystemExit(f"Rig file not found: {rig_path}")
 

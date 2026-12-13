@@ -1,16 +1,16 @@
 # BMad Animotion
 
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](.claude-plugin/marketplace.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue?logo=python&logoColor=white)](https://www.python.org)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-7289da?logo=discord&logoColor=white)](https://discord.gg/gk8jAdXWmj)
 
-Direct and produce 2.5D animated cutout, miniature, stop-motion, or illustrated 2D films in [HyperFrames](https://hyperframes.heygen.com) with zero generative AI video and zero 3D rebuilds.
+Meet **Annie**, the Animotion Director — direct and produce 2D/2.5D animated cutout, miniature, stop-motion, or illustrated films in [HyperFrames](https://hyperframes.heygen.com) with zero generative AI video and zero 3D rebuilds.
 
-BMad Animotion is a self-contained Agent Skill and local production toolchain. You supply still art in any medium (generated, illustrated, or photographed), and the pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1 visual QA.
+BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill module (`bmod.toml` + `help/routing.toml` + `roster.toml`), and local production toolchain. It runs 100% standalone without BMad installed, and automatically plugs into `bmad` help, status, updates, and `bmad-party-mode` when BMad is present. You supply still art in any medium (generated, illustrated, or photographed), and Annie's pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1/2x visual QA.
 
-Every default runs locally and free with MIT or open-weights models. External image generators, paid voices, and custom studio stems are pluggable opt-ins configured once per machine.
+Every local pack runs free on your own machine and requires explicit user confirmation before downloading; external image generators, studio voices, and custom audio stems are pluggable opt-ins configured once per machine.
 
 ## Install
 
@@ -101,44 +101,47 @@ agy plugin install ./bmad-animotion
 
 ## Quick Start
 
-After installing the skill, open your AI coding agent in a project folder and ask for an animated film, or invoke `/bmad-animotion`.
+After installing the skill, open your AI coding agent in a project folder and ask for **Annie** or **Animotion** (for example, *"Talk to Annie to make a stop-motion short film"*), or invoke `/bmad-animotion`.
 
-On first run, the agent runs `doctor.py` to detect your CPU cores, RAM/VRAM, PyTorch accelerator (`mps`, `cuda`, or `cpu`), and FFmpeg hardware encoder (`videotoolbox`, `nvenc`, or `vaapi`), saves tuned render defaults to `~/.local/share/bmad-animotion/config.json`, asks one concise setup check for your preferred image, voice, music, and SFX sources, and installs the local model packs you choose.
+On first run, Annie runs `doctor.py` to probe your CPU cores, RAM/VRAM, PyTorch accelerator (`mps`, `cuda`, or `cpu`), and FFmpeg hardware encoder (`videotoolbox`, `nvenc`, or `vaapi`), saves tuned render defaults to `~/.local/share/bmad-animotion/config.json`, asks one concise setup check for your preferred image, voice, music, and SFX providers, and installs only the local model packs you confirm.
 
-You can also invoke the core CLIs directly:
+You can also invoke the core CLIs directly with `uv run` (PEP 723 headers resolve dependencies automatically):
 
 ```bash
 # Check hardware profile, installed packs, and active backends
-python3 skills/bmad-animotion/scripts/doctor.py
+uv run skills/bmad-animotion/scripts/doctor.py
 
-# Install core local models (MIT BiRefNet matting, Depth-Anything-V2, Kokoro TTS, faster-whisper)
-python3 skills/bmad-animotion/scripts/doctor.py --install --pack core
+# Install core local models (MIT BiRefNet matting, Depth-Anything-V2-Base, Kokoro TTS, faster-whisper)
+uv run skills/bmad-animotion/scripts/doctor.py --install --pack core
 
 # Optional: add all local AI packs (LaMa clean-plating, Marigold normals, AudioLDM2 foley)
-python3 skills/bmad-animotion/scripts/doctor.py --install --pack all
+uv run skills/bmad-animotion/scripts/doctor.py --install --pack all
 
 # Scaffold a new film project anywhere on disk
-python3 skills/bmad-animotion/scripts/init_project.py --dir ./my-film --title "My Short Film" --tier living --fps 24
+uv run skills/bmad-animotion/scripts/init_project.py --dir ./my-film --title "My Short Film" --tier living --fps 24
 
-# Launch the local browser Rig & Routine Inspector
-python3 skills/bmad-animotion/scripts/preview_rig.py --project ./my-film --port 8765
+# Launch the local browser Rig & Routine Inspector (auto-discovers assets/puppets/*.json)
+uv run skills/bmad-animotion/scripts/preview_rig.py --project ./my-film --port 8765
+
+# Sync chapter HTML durations and local data/ manifests from audio/timeline.json
+uv run skills/bmad-animotion/scripts/sync_chapters.py --project ./my-film --scaffold
 
 # Render all chapters in parallel using hardware-tuned defaults and stitch the final MP4
-python3 skills/bmad-animotion/scripts/render_chapters.py --project ./my-film
+uv run skills/bmad-animotion/scripts/render_chapters.py --project ./my-film
 ```
 
 ## How the Pipeline Works
 
 Production runs through four hard gates so defects are caught before expensive full renders:
 
-1. Setup and project scaffold: hardware profiling via `doctor.py`, one-time creative provider selection, and folder/runtime scaffolding via `init_project.py`.
-2. Foundry gate (sets, rigs, and audio): build reusable multi-plane sets with depth maps, clean-plated animated slots, optional surface normal maps, detached replacement-head character rigs, articulated mechanisms, and audio-first timing stems. Verify every asset in isolation with `calibrate_set.py`, `calibrate_rig.py`, `preview_rig.py`, and `qa_audio.py` before writing scenes.
-3. Production and pre-render snapshot gate: author modular HyperFrames chapters from a per-beat blocking plan, pass `hyperframes check`, and visually inspect standalone zoomed tight crops of speaking states, blinks, facing turns, joint extremes, and VFX anchors before rendering video.
-4. Parallel render and final MP4 QA gate: render chapters concurrently with `render_chapters.py`, normalize unified broadcast audio (`-14.0 LUFS`, `<= -1.0 dBTP`, `0.000s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py`.
+1. **Setup & Project Scaffold:** Hardware profiling via `doctor.py`, one-time creative provider selection, and folder/runtime scaffolding via `init_project.py` (returning sessions resume from `brief.md`).
+2. **Foundry Gate (Sets, Rigs & Audio):** Build reusable multi-plane sets with depth maps, clean-plated animated slots, optional surface normal maps, detached replacement-head character rigs, articulated mechanisms, and audio-first timing stems. Verify every asset in isolation with `measure_alpha.py`, `calibrate_set.py`, `calibrate_rig.py --mode detached|bones`, `preview_rig.py`, and `qa_audio.py` before writing scenes.
+3. **Production & Pre-Render Snapshot Gate (Gate A):** Write per-chapter blocking plans, sync HTML/data manifests via `sync_chapters.py`, pass `hyperframes check`, sample active viseme/blink timestamps via `sample_qa_timestamps.py`, and inspect standalone 2x zoomed crops of `hyperframes snapshot` frames via `qa_inspect.py --frames-dir --save-singles --upscale 2` before rendering video.
+4. **Parallel Render & Final MP4 QA Gate (Gate B):** Render chapters concurrently with `render_chapters.py`, master unified broadcast audio (`-14.0 LUFS` default or custom `--target-lufs`, `<= -1.0 dBTP`, `0.000s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py --mp4 --save-singles --upscale 2`.
 
 ## Craft and Atmosphere Tiers
 
-Pick a target tier before entering Foundry (set globally, overridden per character or per scene, or upgraded later in a modular polish pass after story lock):
+Pick a target tier before entering Foundry (overridable per character or per scene, or upgraded later in a modular polish pass after story lock):
 
 | Tier | What it builds |
 | --- | --- |
@@ -147,46 +150,50 @@ Pick a target tier before entering Foundry (set globally, overridden per charact
 | `cinematic` | Rich multi-layered storytelling: deep expression libraries, articulated locomotion or mechanisms, wardrobe reuse, dynamic normal-map lighting, 3D depth-sorted particles, and `.cube` LUT color grading. |
 | `obsessive` | Feature-artisan miniature density: micro-expressions, independent secondary attachments, multi-part mechanisms, ambient background life, dynamic light and weather interplay, and bespoke world details subordinate to the story beat. |
 
-## Modular Local Packs and Fallbacks
+## Modular Local Packs, Model Licenses & Commercial Swaps
 
-Every local script defaults to `--backend auto` and selects the strongest installed backend automatically, while remaining usable on lighter hardware through zero-download fallbacks:
+Every local script defaults to `--backend auto` and uses the strongest installed pack on your machine. **No model weights are bundled in this repository** — every download requires explicit user confirmation via `doctor.py --install`, and you are responsible for complying with the license of any third-party model weights you choose to download and use.
 
-| Pack | Local AI Backend | Approx. Size | Zero-Download Fallback | Used For |
-| --- | --- | --- | --- | --- |
-| `core` | `ZhengPeng7/BiRefNet` (MIT) + `Depth-Anything-V2` + `Kokoro` + `faster-whisper` | ~1.5 GB | `RMBG-1.4` matting | Background removal, 3x3 head slicing + ECC locking, 2.5D depth maps, local scratch TTS, word alignment |
-| `cleanplate` | TorchScript `big-lama.pt` (LaMa) | ~220 MB | Grain-matched OpenCV Navier-Stokes | Removing baked art behind animated set slots (fires, wheels, screens, swaying props) |
-| `lighting` | `prs-eth/marigold-normals-lcm-v0-1` | ~3.5 GB | Depth-gradient + micro-relief normals | Dynamic colored 2D point lights wrapping physically around flat art |
-| `audio-fx` | `cvssp/audioldm2` | ~2.8 GB | 10 deterministic 48kHz procedural presets | Local copyright-safe room tone, ambient beds, and bespoke tactile foley |
+| Pack | Local Model / Tool | Model License | Approx. Size | Zero-Download Fallback / Commercial-Friendly Swap | Used For |
+| --- | --- | --- | --- | --- | --- |
+| `core` | `ZhengPeng7/BiRefNet` | **MIT** | ~900 MB | — | Background matting, 2x2/3x3 slicing, ECC head locking |
+| `core` | `depth-anything/Depth-Anything-V2-Base-hf` | **CC-BY-NC-4.0** *(non-commercial)* | ~390 MB | Swap to `depth-anything/Depth-Anything-V2-Small-hf` (**Apache 2.0**) via `depth.py --model depth-anything/Depth-Anything-V2-Small-hf` | 2.5D depth maps for WebGL2 parallax |
+| `core` | `Kokoro-82M` (`mlx-audio` on Apple Silicon / `kokoro` elsewhere) + `faster-whisper` | **Apache 2.0** + **MIT** | ~300 MB | Swap finished stems with recorded human or licensed studio WAVs in `audio/stems/` | Scratch TTS dialogue and word-level lip-sync alignment |
+| `cleanplate` | TorchScript `big-lama.pt` (LaMa) | **Apache 2.0** | ~220 MB | Grain-matched OpenCV Navier-Stokes (built-in) | Erasing static baked art behind animated set/prop slots |
+| `lighting` | `prs-eth/marigold-normals-lcm-v0-1` | **Apache 2.0** | ~3.5 GB | Depth-gradient + micro-relief normals (built-in) | Dynamic colored 2D point lights wrapping physically around flat art |
+| `audio-fx` | `cvssp/audioldm2` | **CC-BY-NC-SA-4.0** *(non-commercial)* | ~2.8 GB | Drop royalty-free / CC0 WAVs (or host-media audio) directly into `audio/sfx/` | Local AI ambient room beds and bespoke foley hits |
 
 ## Pluggable Creative Providers
 
-BMad Animotion never locks you into one generator or paid service. Configure your preferred lanes once via `doctor.py --configure`:
+BMad Animotion never locks you into one generator or paid service. Configure your preferred lanes once via `uv run skills/bmad-animotion/scripts/doctor.py --configure`:
 
-- Still art and sprites: host agent image tool or connected image MCP (`host-agent`), local generator endpoint or CLI (`local-comfyui` / `local-cli`), or bring-your-own illustrated or photographed sheets (`byo-manual`).
-- Dialogue and narration: `$0` local Kokoro draft voices (`local-kokoro`), swapped cleanly for recorded actor stems or studio TTS (`byo-stems` / `external-tts`) by filename without touching animation code.
-- Music and SFX: local music generators (`local-acestep` / `local-diffrhythm`), local AI or procedural foley (`local-ai` / `procedural`), host media tools (`host-media`), or user-supplied WAVs (`byo-audio`).
+- **Still art and sprites:** host agent image tool or connected image MCP (`host-agent`), local generator endpoint or CLI (`local-comfyui` / `local-cli`), or bring-your-own illustrated or photographed sheets (`byo-manual`).
+- **Dialogue and narration:** `$0` local Kokoro draft voices (`local-kokoro`), swapped cleanly for recorded actor stems or studio TTS (`byo-stems` / `external-tts`) by filename without touching animation code.
+- **Music and SFX:** local music generators (`local-acestep`), optional local AI foley (`local-ai` via AudioLDM2), host media tools (`host-media`), or user-supplied royalty-free WAVs (`byo-audio`).
 
 ## Supported Platforms
 
 | Platform | Status | Notes |
 | --- | --- | --- |
 | macOS (Apple Silicon) | Reference platform | Tested end to end with MPS acceleration, `mlx-audio` Kokoro TTS, and `h264_videotoolbox` hardware encoding. |
-| Linux (NVIDIA CUDA / CPU) | Supported | Auto-detects CUDA PyTorch acceleration, `kokoro` ONNX/PyTorch TTS, and `h264_nvenc` / `h264_vaapi` encoding with `libx264` fallback. |
-| Windows (NVIDIA CUDA / CPU) | Supported | Uses cross-platform Python paths (`~/.local/share/bmad-animotion/`), CUDA/CPU PyTorch, and hardware encoder probing with `libx264` fallback. |
+| Linux (NVIDIA CUDA / CPU) | Supported | Auto-detects CUDA PyTorch acceleration, PyTorch `kokoro` TTS, and `h264_nvenc` / `h264_vaapi` encoding with `libx264` fallback. |
+| Windows (NVIDIA CUDA / CPU) | Supported | Uses cross-platform Python paths (`~/.local/share/bmad-animotion/`), `uv run`, CUDA/CPU PyTorch, and hardware encoder probing with `libx264` fallback. |
 
 ## What Is Inside
 
-All skill instructions, references, scripts, and GPU runtime modules live under [skills/bmad-animotion](skills/bmad-animotion):
+All skill instructions, BMad module metadata, references, scripts, and GPU runtime modules live under [skills/bmad-animotion](skills/bmad-animotion):
 
 | Path | Role |
 | --- | --- |
-| [SKILL.md](skills/bmad-animotion/SKILL.md) | Skill entry point, workflow gates, capability routing, and core animation invariants. |
-| [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, Chassis + Slots architecture, craft tiers, clean-plating, and calibration. |
+| [SKILL.md](skills/bmad-animotion/SKILL.md) | Annie's persona, preflight/resume check, craft tiers, and workflow routing. |
+| [bmod.toml](skills/bmad-animotion/bmod.toml), [help/routing.toml](skills/bmad-animotion/help/routing.toml), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata (discovery, help routing, update checks, and Annie's party-mode roster entry; inert for standalone installs). |
+| [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, articulated parts, clean-plating, alpha measurement, and Foundry calibration gates. |
 | [references/lighting-shaders-and-fx.md](skills/bmad-animotion/references/lighting-shaders-and-fx.md) | WebGL2 normal-map lighting, `.cube` 3D LUTs, halation, gate-weave, Three.js 3D particles, and 2D mesh deformation. |
-| [references/audio-and-foley.md](skills/bmad-animotion/references/audio-and-foley.md) | Audio-first TTS, `faster-whisper` word alignment, speech ducking, foley beds, voice swaps, and broadcast mastering. |
-| [references/hyperframes-and-pitfalls.md](skills/bmad-animotion/references/hyperframes-and-pitfalls.md) | Determinism, `hf-seek` contracts, 2.5D anchor locking, facing laws, and anti-blind-spot QA checklist. |
-| [scripts/](skills/bmad-animotion/scripts/) | `doctor.py`, `init_project.py`, `segment.py`, `depth.py`, `cleanplate.py`, `normals.py`, `extract_face_pack.py`, `build_audio.py`, `sfx.py`, `calibrate_set.py`, `calibrate_rig.py`, `preview_rig.py`, `render_chapters.py`, `qa_audio.py`, `qa_inspect.py`. |
-| [resources/](skills/bmad-animotion/resources/) | Drop-in seek-safe ESM modules: `webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, and `rigs.js`. |
+| [references/audio-and-foley.md](skills/bmad-animotion/references/audio-and-foley.md) | Audio-first TTS, `faster-whisper` word alignment, speech ducking, local AI foley, voice swaps, and pre-render audio QA. |
+| [references/hyperframes-and-pitfalls.md](skills/bmad-animotion/references/hyperframes-and-pitfalls.md) | Blocking laws, HyperFrames determinism, 2.5D overlay lock, and Two-Stage Visual QA (Gate A snapshots + Gate B MP4). |
+| [scripts/](skills/bmad-animotion/scripts/) | PEP 723 CLI tools: `doctor.py`, `init_project.py`, `segment.py`, `depth.py`, `cleanplate.py`, `normals.py`, `measure_alpha.py`, `extract_face_pack.py`, `build_audio.py`, `sfx.py`, `calibrate_set.py`, `calibrate_rig.py`, `preview_rig.py`, `sync_chapters.py`, `sample_qa_timestamps.py`, `render_chapters.py`, `qa_audio.py`, `qa_inspect.py`. |
+| [assets/](skills/bmad-animotion/assets/) | Seek-safe drop-in ESM runtime modules copied into `comp/shared/`: `webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, and `rigs.js`. |
+| [tests/bmad-animotion/](tests/bmad-animotion/) & [evals/triggers.json](evals/triggers.json) | `unittest` script test suite and trigger evaluation cases. |
 
 ## Community
 
@@ -201,4 +208,4 @@ BMad projects are free and open source. Star this repository or [buy BMad a coff
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [TRADEMARK.md](TRADEMARK.md).
+Apache License 2.0. See [LICENSE](LICENSE) and [TRADEMARK.md](TRADEMARK.md).

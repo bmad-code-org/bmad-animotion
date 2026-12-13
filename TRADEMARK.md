@@ -13,13 +13,13 @@ The following names and logos are trademarks of BMad Code, LLC:
 
 **All casings, stylings, and variations** of the above names (with or without hyphens, spaces, or specific capitalization) are covered by these trademarks.
 
-These trademarks are protected under trademark law and are **not** licensed under the MIT License. The MIT License applies to the software code only, not to the BMad brand identity.
+These trademarks are protected under trademark law and are **not** licensed under the Apache License, Version 2.0. The Apache License, Version 2.0 applies to the software code only, not to the BMad brand identity.
 
 ## What This Means
 
 You may:
 
-- Use the BMad software under the terms of the MIT License
+- Use the BMad software under the terms of the Apache License, Version 2.0
 - Refer to BMad to accurately describe compatibility or integration (e.g., "Compatible with BMad Method")
 - Link to <https://github.com/bmad-code-org/BMAD-METHOD>
 - Fork the software and distribute your own version under a different name
@@ -47,3 +47,9 @@ You may sell products that incorporate or work with BMad software. However:
 - Your product must have its own distinct name and branding
 - You must not use BMad trademarks in your marketing, domain names, or product identity
 - You may truthfully describe technical compatibility (e.g., "Works with BMad Method")
+
+## Questions?
+
+If you have questions about trademark usage or would like to discuss official partnership or endorsement opportunities, please reach out:
+
+- **Email**: <contact@bmadcode.com>

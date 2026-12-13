@@ -1,0 +1,23 @@
+# Single-skill BMad module: standalone-capable without _bmad/ and discoverable by bmad help, status, and update.
+
+[bmod]
+code = "animotion"
+version = "1.0.0"
+update_source = "github:bmad-code-org/bmad-animotion/skills"
+required_skills = []
+pre_install_message = ""
+post_install_message = """Animotion is installed.
+Ask for Annie, the Animotion Director, to ideate, plan, create, update, test, and QA handcrafted 2D and 2.5D-style animations — from cutout, illustrated, and stop-motion concepts through modular scenes, expressive characters, synced audio, and visual verification."""
+tour_highlights = [
+  { skills = ["bmad-animotion"], text = "**Ideate, Plan & Craft 2D/2.5D Animations** — Annie guides you from early concepts and beat plans to handcrafted cutout, illustrated, miniature, and stop-motion videos with modular sets, expressive characters, lighting, and atmosphere" },
+  { skills = ["bmad-animotion"], text = "**Iterate, Test & Validate Cleanly** — update scenes, pacing, or voice recordings without redoing animation, preview character motion interactively, and verify how every frame looks and sounds before delivery" },
+]
+
+[skill]
+
+[skill.help]
+persona = "Annie, Animotion Director"
+phase = "anytime"
+when = "Ideating, planning, creating, updating, testing, validating, or QA-ing handcrafted 2D and 2.5D-style animations (cutout, illustrated, miniature, stop-motion)"
+not_when = "Live-action video editing in DaVinci Resolve (bmad-manticore), written stories/talks/decks (creative), or software UI/UX (method)"
+writes = "<project>/brief.md, script.md, assets/, audio/, comp/, renders/, qa/"

@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "numpy>=1.26",
+#   "opencv-python-headless>=4.9",
+#   "pillow>=10.0",
+#   "torch>=2.2",
+#   "transformers>=4.40",
+#   "safetensors>=0.4",
+#   "timm>=1.0",
+#   "einops>=0.7",
+#   "kornia>=0.7",
+# ]
+# ///
 """
 Local background removal, 2x2 / 3x3 sprite / exploded-bone slicing, and replacement-head ECC locking.
 
 Supports two local matting backends:
   - `birefnet` (MIT-licensed `ZhengPeng7/BiRefNet` — sharp hair, fur, felt, and translucent edges)
-  - `rmbg` (`briaai/RMBG-1.4` direct safetensors loader bypassing transformers 5.x tied-weights crash)
-  - `auto` (prefers cached BiRefNet, falls back cleanly to cached RMBG-1.4)
-
-Automatically re-execs inside the configured 2d-tools Python 3.12 venv.
+  - `rmbg` (`briaai/RMBG-1.4`, if cached locally — direct safetensors loader)
+  - `auto` (selects cached BiRefNet first, else cached RMBG-1.4; fails non-zero if selected backend errors)
 
 Examples:
-  # Single sprite / prop / occluder:
-  python3 <SKILL_DIR>/scripts/segment.py --input raw/prop.jpg --output assets/props/prop.png --trim
-
-  # Exploded 3x3 skeletal bone sheet:
-  python3 <SKILL_DIR>/scripts/segment.py \
-    --input raw/bones.jpg --grid 3x3 --trim --out-dir assets/puppets/hero_bones \
-    --names head,torso,pelvis,upper_arm,forearm_open,forearm_fist,thigh,shin,boot
-
-  # 3x3 detached replacement heads with automatic sub-pixel ECC alignment:
-  python3 <SKILL_DIR>/scripts/segment.py \
+  uv run "{skill-root}/scripts/segment.py" --input raw/prop.jpg --output assets/props/prop.png --trim
+  uv run "{skill-root}/scripts/segment.py" \
     --input raw/hero_heads_3x3.jpg --grid 3x3 --align-heads --out-dir assets/puppets/hero/heads \
-    --names closed,mid,wide,o,blink,brow_up,grin,skeptical,surprised
+    --names closed,mid,wide,o,blink,brow_up,grin,skeptical,surprised --json
 """
 from __future__ import annotations
 
@@ -33,17 +37,17 @@ import pathlib
 import sys
 import types
 
-from _env import SKILL_ROOT, ensure_venv_python, resolve_hf_cache
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
+_SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
-import cv2
-import numpy as np
-import torch
-import torch.nn.functional as F
-from PIL import Image
-from safetensors.torch import load_file
+from _env import SKILL_ROOT, ensure_venv_python, resolve_hf_cache  # noqa: E402
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 
 def _find_snapshot(repo_id: str, required_files: tuple[str, ...] = ()) -> pathlib.Path | None:
@@ -59,11 +63,27 @@ def _find_snapshot(repo_id: str, required_files: tuple[str, ...] = ()) -> pathli
     return None
 
 
+def select_matting_backend(requested: str) -> str:
+    """Deterministically choose backend before inference without swallowing runtime failures."""
+    if requested in ("birefnet", "rmbg"):
+        return requested
+    if _find_snapshot("ZhengPeng7/BiRefNet_HR") or _find_snapshot("ZhengPeng7/BiRefNet"):
+        return "birefnet"
+    if _find_snapshot("briaai/RMBG-1.4", ("model.safetensors", "briarmbg.py")):
+        return "rmbg"
+    raise FileNotFoundError(
+        f"No cached matting model found. Run: uv run \"{SKILL_ROOT}/scripts/doctor.py\" --install --pack core"
+    )
+
+
 def load_rmbg_model(device: str):
+    from safetensors.torch import load_file
+
     snap = _find_snapshot("briaai/RMBG-1.4", ("model.safetensors", "briarmbg.py"))
     if not snap:
         raise FileNotFoundError(
-            f"Cached briaai/RMBG-1.4 not found. Run: python3 {SKILL_ROOT}/scripts/doctor.py --install --pack core"
+            "Cached briaai/RMBG-1.4 not found. Install MIT BiRefNet via "
+            f'`uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack core` or cache briaai/RMBG-1.4.'
         )
     pkg_name = "bria_rmbg_pkg"
     pkg = types.ModuleType(pkg_name)
@@ -98,43 +118,39 @@ def load_birefnet_model(device: str):
 
 
 def load_matting_backend(backend: str, device: str):
-    if backend == "rmbg":
+    chosen = select_matting_backend(backend)
+    if chosen == "rmbg":
         return load_rmbg_model(device)
-    if backend == "birefnet":
-        return load_birefnet_model(device)
-    # Auto: prefer locally cached BiRefNet (MIT), else cached RMBG-1.4
-    if _find_snapshot("ZhengPeng7/BiRefNet_HR") or _find_snapshot("ZhengPeng7/BiRefNet"):
-        try:
-            return load_birefnet_model(device)
-        except Exception as exc:
-            print(f"[segment] BiRefNet fallback to RMBG-1.4 ({exc})", file=sys.stderr)
-    return load_rmbg_model(device)
+    return load_birefnet_model(device)
 
 
-@torch.no_grad()
 def matte_image(backend_tuple, img_rgb: Image.Image, device: str, alpha_floor: int = 8) -> Image.Image:
+    import torch
+    import torch.nn.functional as F
+
     kind, model = backend_tuple
     orig_w, orig_h = img_rgb.size
 
-    if kind == "birefnet":
-        arr = np.asarray(img_rgb.resize((1024, 1024), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
-        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        arr = (arr - mean) / std
-        model_dtype = next(model.parameters()).dtype
-        tensor = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device=device, dtype=model_dtype)
-        preds = model(tensor)[-1].float().sigmoid()
-        mask = F.interpolate(preds, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
-        alpha = (mask.squeeze().detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
-    else:
-        arr = np.asarray(img_rgb.resize((1024, 1024), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
-        arr = arr - 0.5
-        tensor = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device)
-        preds = model(tensor)[0][0]
-        mask = F.interpolate(preds, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
-        ma, mi = mask.max(), mask.min()
-        mask = (mask - mi) / (ma - mi + 1e-8)
-        alpha = (mask.squeeze().detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+    with torch.no_grad():
+        if kind == "birefnet":
+            arr = np.asarray(img_rgb.resize((1024, 1024), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            arr = (arr - mean) / std
+            model_dtype = next(model.parameters()).dtype
+            tensor = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device=device, dtype=model_dtype)
+            preds = model(tensor)[-1].float().sigmoid()
+            mask = F.interpolate(preds, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
+            alpha = (mask.squeeze().detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        else:
+            arr = np.asarray(img_rgb.resize((1024, 1024), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
+            arr = arr - 0.5
+            tensor = torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).to(device)
+            preds = model(tensor)[0][0]
+            mask = F.interpolate(preds, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
+            ma, mi = mask.max(), mask.min()
+            mask = (mask - mi) / (ma - mi + 1e-8)
+            alpha = (mask.squeeze().detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
 
     if alpha_floor > 0:
         alpha[alpha < alpha_floor] = 0
@@ -160,26 +176,37 @@ def align_replacement_heads(
     cells: dict[str, Image.Image],
     upper_frac: float = 0.60,
     pad: int = 6,
-) -> tuple[dict[str, Image.Image], dict[str, dict]]:
-    """Sub-pixel ECC lock all replacement heads onto the first/closed reference head on a shared canvas."""
+    max_shift_px: float = 20.0,
+) -> tuple[dict[str, Image.Image], dict[str, dict], list[str]]:
+    """Sub-pixel ECC lock all replacement heads onto the closed/first reference head on a shared canvas.
+
+    Returns `(aligned_images, shifts_by_name, alignment_errors)`. Failed or rejected ECC transforms
+    are recorded explicitly (`aligned: false`) rather than silently disguised as `dx=0, dy=0`.
+    """
     names = list(cells.keys())
     ref_key = "closed" if "closed" in cells else names[0]
     max_w = max(im.width for im in cells.values()) + 8
     max_h = max(im.height for im in cells.values()) + 8
 
     padded: dict[str, np.ndarray] = {}
+    errors: list[str] = []
     for k, im in cells.items():
         c = Image.new("RGBA", (max_w, max_h), (0, 0, 0, 0))
         c.paste(im, ((max_w - im.width) // 2, (max_h - im.height) // 2))
-        padded[k] = np.asarray(c)
+        arr = np.asarray(c)
+        if not (arr[:, :, 3] >= 16).any():
+            errors.append(f"{k}: empty alpha matte")
+        padded[k] = arr
 
     ref = padded[ref_key]
     ref_gray = cv2.cvtColor(ref[:, :, :3], cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
     mask = ((ref[:, :, 3] > 200).astype(np.uint8)) * 255
     mask[int(max_h * upper_frac) :, :] = 0
+    if not mask.any():
+        errors.append(f"{ref_key}: reference upper-head mask is empty")
 
     aligned: dict[str, np.ndarray] = {ref_key: ref}
-    shifts: dict[str, dict] = {ref_key: {"dx": 0.0, "dy": 0.0}}
+    shifts: dict[str, dict] = {ref_key: {"aligned": True, "dx": 0.0, "dy": 0.0}}
 
     for k in names:
         if k == ref_key:
@@ -187,7 +214,6 @@ def align_replacement_heads(
         cur = padded[k]
         cur_gray = cv2.cvtColor(cur[:, :, :3], cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
         warp = np.eye(2, 3, dtype=np.float32)
-        dx, dy = 0.0, 0.0
         try:
             _, warp = cv2.findTransformECC(
                 ref_gray,
@@ -199,37 +225,48 @@ def align_replacement_heads(
                 5,
             )
             dx, dy = float(warp[0, 2]), float(warp[1, 2])
-            if abs(dx) > 20 or abs(dy) > 20:
-                warp = np.eye(2, 3, dtype=np.float32)
-                dx, dy = 0.0, 0.0
-            aligned[k] = cv2.warpAffine(
-                cur,
-                warp,
-                (max_w, max_h),
-                flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP,
-                borderMode=cv2.BORDER_CONSTANT,
-                borderValue=(0, 0, 0, 0),
-            )
-        except Exception:
+            if abs(dx) > max_shift_px or abs(dy) > max_shift_px:
+                aligned[k] = cur
+                shifts[k] = {
+                    "aligned": False,
+                    "dx": None,
+                    "dy": None,
+                    "rejected_shift": {"dx": round(dx, 2), "dy": round(dy, 2)},
+                    "error": f"shift exceeds {max_shift_px}px bound",
+                }
+                errors.append(f"{k}: ECC shift ({dx:.2f}, {dy:.2f}) exceeds +/-{max_shift_px}px")
+            else:
+                aligned[k] = cv2.warpAffine(
+                    cur,
+                    warp,
+                    (max_w, max_h),
+                    flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP,
+                    borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=(0, 0, 0, 0),
+                )
+                shifts[k] = {"aligned": True, "dx": round(dx, 2), "dy": round(dy, 2)}
+        except cv2.error as exc:
             aligned[k] = cur
-        shifts[k] = {"dx": round(dx, 2), "dy": round(dy, 2)}
+            shifts[k] = {"aligned": False, "dx": None, "dy": None, "error": f"ECC failed: {exc}"}
+            errors.append(f"{k}: ECC failed to converge")
 
     union = np.zeros((max_h, max_w), dtype=bool)
     for arr in aligned.values():
         union |= arr[:, :, 3] >= 16
     ys, xs = np.where(union)
     if len(xs) == 0:
-        return cells, shifts
+        errors.append("all replacement head mattes are empty")
+        return cells, shifts, errors
     x0 = max(0, int(xs.min()) - pad)
     y0 = max(0, int(ys.min()) - pad)
     x1 = min(max_w, int(xs.max()) + 1 + pad)
     y1 = min(max_h, int(ys.max()) + 1 + pad)
 
     out_imgs = {k: Image.fromarray(arr[y0:y1, x0:x1], "RGBA") for k, arr in aligned.items()}
-    return out_imgs, shifts
+    return out_imgs, shifts, errors
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Remove backgrounds via local BiRefNet/RMBG and optionally slice grids.")
     ap.add_argument("--input", required=True, help="Input image path.")
     ap.add_argument("--output", help="Output PNG path (single-image mode).")
@@ -244,9 +281,20 @@ def main() -> int:
         action="store_true",
         help="Sub-pixel ECC lock all grid cells onto a shared canvas (ideal for 3x3 replacement head sheets).",
     )
+    ap.add_argument(
+        "--allow-unaligned",
+        action="store_true",
+        help="Do not fail non-zero if ECC head alignment fails or exceeds bounds (status is still recorded).",
+    )
     ap.add_argument("--backend", default="auto", choices=["auto", "birefnet", "rmbg"])
     ap.add_argument("--device", default="auto", choices=["auto", "mps", "cuda", "cpu"])
-    args = ap.parse_args()
+    ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
+    args = ap.parse_args(argv)
+
+    ensure_venv_python()
+    os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
+
+    import torch
 
     device = args.device
     if device == "auto":
@@ -260,6 +308,7 @@ def main() -> int:
     backend_tuple = load_matting_backend(args.backend, device)
     backend_name = backend_tuple[0]
     src = Image.open(args.input).convert("RGB")
+    log_stream = sys.stderr if args.json else sys.stdout
 
     if not args.grid:
         if not args.output:
@@ -267,10 +316,29 @@ def main() -> int:
         out_path = pathlib.Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         rgba = matte_image(backend_tuple, src, device)
+        arr = np.asarray(rgba)
+        if not (arr[:, :, 3] >= 16).any():
+            raise SystemExit(f"Matte output for {args.input} is completely transparent (empty alpha).")
+        bbox = [0, 0, rgba.width, rgba.height]
         if args.trim:
-            rgba, _ = trim_rgba(rgba, pad=args.pad)
+            rgba, bbox = trim_rgba(rgba, pad=args.pad)
         rgba.save(out_path)
-        print(f"Wrote {out_path} ({rgba.width}x{rgba.height}) via {backend_name} on {device}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "output": str(out_path),
+                        "width": rgba.width,
+                        "height": rgba.height,
+                        "trim_bbox": bbox,
+                        "backend": backend_name,
+                        "device": device,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"Wrote {out_path} ({rgba.width}x{rgba.height}) via {backend_name} on {device}")
         return 0
 
     if not args.out_dir:
@@ -305,18 +373,22 @@ def main() -> int:
             cell_sizes[name] = [cell.width, cell.height]
 
     ecc_shifts: dict[str, dict] = {}
+    align_errors: list[str] = []
     if args.align_heads:
-        raw_cells, ecc_shifts = align_replacement_heads(raw_cells, pad=args.pad)
+        raw_cells, ecc_shifts, align_errors = align_replacement_heads(raw_cells, pad=args.pad)
 
     meta: dict[str, dict] = {}
+    empty_cells: list[str] = []
     for i, name in enumerate(names, 1):
         rgba = raw_cells[name]
+        if not (np.asarray(rgba)[:, :, 3] >= 16).any():
+            empty_cells.append(name)
         bbox = [0, 0, rgba.width, rgba.height]
         if args.trim and not args.align_heads:
             rgba, bbox = trim_rgba(rgba, pad=args.pad)
         out_file = out_dir / f"{name}.png"
         rgba.save(out_file)
-        entry = {
+        entry: dict = {
             "file": out_file.name,
             "width": rgba.width,
             "height": rgba.height,
@@ -327,12 +399,30 @@ def main() -> int:
         if name in ecc_shifts:
             entry["ecc_shift"] = ecc_shifts[name]
         meta[name] = entry
-        print(f"  [{i}/{len(names)}] {out_file.name}: {rgba.width}x{rgba.height}")
+        print(f"  [{i}/{len(names)}] {out_file.name}: {rgba.width}x{rgba.height}", file=log_stream)
 
     meta_path = out_dir / "sprites_meta.json"
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {meta_path} via {backend_name} on {device}")
-    return 0
+
+    ok = (not empty_cells) and (not align_errors or args.allow_unaligned)
+    payload = {
+        "ok": ok,
+        "meta_path": str(meta_path),
+        "backend": backend_name,
+        "device": device,
+        "cells": meta,
+        "empty_cells": empty_cells,
+        "alignment_errors": align_errors,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Wrote {meta_path} via {backend_name} on {device}")
+        for err in align_errors:
+            print(f"error: {err}", file=sys.stderr)
+        for ec in empty_cells:
+            print(f"error: empty alpha matte for cell '{ec}'", file=sys.stderr)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

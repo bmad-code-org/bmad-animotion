@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """
-Standalone `bmad-animotion` project scaffolder (works cleanly in any empty directory!).
+Standalone `bmad-animotion` project scaffolder (works cleanly in any empty directory).
 
-Creates the standard Foundry + Production folder layout, heavy-media `.gitignore`, starter
+Creates the Foundry + Production folder layout, heavy-media `.gitignore`, starter
 `brief.md`, `script.md`, `audio_config.json`, and copies reusable GPU/rig runtime modules
-(`webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, `rigs.js`) into `comp/shared/`.
+(`webgl-25d.js`, `three-stage.js`, `mesh-deform.js`, `utils.js`, `rigs.js`) from `assets/`
+into `comp/shared/`.
 
 Example:
-  python3 <SKILL_DIR>/scripts/init_project.py --dir ./my-animated-film --title "My Film" --tier living --fps 24
+  uv run "{skill-root}/scripts/init_project.py" --dir ./my-animated-film --title "My Film" --tier living --fps 24
 """
 from __future__ import annotations
 
@@ -15,8 +20,15 @@ import argparse
 import json
 import pathlib
 import shutil
+import sys
 
-from _env import SKILL_ROOT
+sys.dont_write_bytecode = True
+
+_SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _env import SKILL_ROOT, ConfigError, load_config  # noqa: E402
 
 GITIGNORE = """# Heavy rendered video, audio stems, and temporary caches stay off git
 raw/
@@ -38,6 +50,7 @@ craft_tier: {tier}
 atmosphere_tier: {tier}
 fps: {fps}
 resolution: 1920x1080
+target_lufs: {target_lufs}
 ---
 
 # {title}
@@ -71,14 +84,27 @@ fps: {fps}
 """
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Scaffold a clean standalone bmad-animotion project.")
     ap.add_argument("--dir", required=True, help="Target project directory.")
     ap.add_argument("--title", default="Untitled Animotion", help="Film title.")
     ap.add_argument("--tier", default="living", choices=["minimal", "living", "cinematic", "obsessive"])
-    ap.add_argument("--fps", type=int, default=24, choices=[24, 30, 60])
-    args = ap.parse_args()
+    ap.add_argument("--fps", type=int, default=None, choices=[24, 30, 60], help="Project FPS (default: saved default_fps or 24).")
+    ap.add_argument("--target-lufs", type=float, default=-14.0, help="Target integrated loudness in LUFS (default -14.0).")
+    ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
+    args = ap.parse_args(argv)
 
+    default_fps = 24
+    try:
+        cfg = load_config()
+        saved_fps = (cfg.get("defaults") or {}).get("fps")
+        if saved_fps in (24, 30, 60):
+            default_fps = int(saved_fps)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    fps = args.fps if args.fps is not None else default_fps
     proj = pathlib.Path(args.dir).expanduser().resolve()
     slug = proj.name
     for sub in [
@@ -99,29 +125,34 @@ def main() -> int:
     ]:
         (proj / sub).mkdir(parents=True, exist_ok=True)
 
-    # Copy reusable runtime JS modules from skill `resources/` into `comp/shared/`
-    res_dir = SKILL_ROOT / "resources"
+    assets_dir = SKILL_ROOT / "assets"
     copied = []
-    if res_dir.exists():
-        for js in sorted(res_dir.glob("*.js")):
+    if assets_dir.exists():
+        for js in sorted(assets_dir.glob("*.js")):
             shutil.copy2(js, proj / "comp" / "shared" / js.name)
             copied.append(js.name)
+
+    created: list[str] = []
 
     def write_if_missing(rel: str, text: str) -> None:
         p = proj / rel
         if not p.exists():
             p.write_text(text, encoding="utf-8")
+            created.append(rel)
 
     write_if_missing(".gitignore", GITIGNORE)
-    write_if_missing("brief.md", BRIEF_TEMPLATE.format(title=args.title, slug=slug, tier=args.tier, fps=args.fps))
-    write_if_missing("script.md", SCRIPT_TEMPLATE.format(title=args.title, slug=slug, fps=args.fps))
+    write_if_missing(
+        "brief.md",
+        BRIEF_TEMPLATE.format(title=args.title, slug=slug, tier=args.tier, fps=fps, target_lufs=args.target_lufs),
+    )
+    write_if_missing("script.md", SCRIPT_TEMPLATE.format(title=args.title, slug=slug, fps=fps))
     write_if_missing(
         "audio_config.json",
         json.dumps(
             {
                 "title": args.title,
-                "fps": args.fps,
-                "target_lufs": -14.0,
+                "fps": fps,
+                "target_lufs": args.target_lufs,
                 "voices": {"narrator": {"voice": "af_heart", "lang_code": "a", "speed": 1.05}},
                 "speaker_pan": {"narrator": 0.0},
                 "pronunciations": {},
@@ -134,8 +165,21 @@ def main() -> int:
     )
     write_if_missing("assets/sets/sets.json", "{}\n")
 
-    print(f"Scaffolded bmad-animotion project at {proj}")
-    print(f"Copied shared runtime modules: {', '.join(copied) or '(none yet)'}")
+    result = {
+        "project_dir": str(proj),
+        "title": args.title,
+        "slug": slug,
+        "tier": args.tier,
+        "fps": fps,
+        "target_lufs": args.target_lufs,
+        "created_files": created,
+        "copied_runtime_modules": copied,
+    }
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"Scaffolded bmad-animotion project at {proj}")
+        print(f"Copied shared runtime modules: {', '.join(copied) or '(none)'}")
     return 0
 
 

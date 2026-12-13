@@ -1,0 +1,13 @@
+[module]
+role = "Directs the creative process of ideating, planning, creating, updating, and validating handcrafted 2D and 2.5D-style animations via Annie."
+not_for = "Live-action video editing in DaVinci Resolve (bmad-manticore), written stories/talks/decks (creative Clio), or software UI/UX (method Sally)."
+rules = [
+  "Route ideating, planning, creating, updating, testing, validating, or QA-ing handcrafted 2D or 2.5D-style animations (cutout, illustrated, miniature, stop-motion) to bmad-animotion (Annie).",
+  "Route prose storytelling, non-animated scripts, character lore, and slide decks to creative (Clio) when installed.",
+]
+
+[[routes]]
+kind = "intent"
+when = "Ideate, plan, create, update, test, validate, or QA a 2D or 2.5D-style animation, cutout, illustrated, or stop-motion video"
+recommend = "bmad-animotion"
+why = "Annie guides the full creative and production workflow — from early concepts and beat plans to modular scenes, characters, audio sync, and visual/audio QA."

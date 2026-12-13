@@ -1,51 +1,36 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9"]
+# ///
 """
 Fixed-surface swap-region extractor with sub-pixel ECC registration.
 
 Recommended use:
-  - Fixed flat Swap Slots (`--mode region`) that cannot detach as independent
-    silhouettes: cyclic fireplace flames, candle wicks, glowing gauges, or
-    flat recessed robot LED screens/panels.
-  - Legacy `mouth` / `blink` modes are retained ONLY for static single-plate
-    talking-head shots where the head cannot detach from the background. For
-    normal bmad-animotion characters on #dcdcdc gray, use Detached Full
-    Replacement Heads (`segment.py --grid`) on a neck socket instead of pasting
-    mouth ovals over painted faces (which causes double mouths & ghost seams).
-
-Given a reference plate (or head crop) and a 2x2 generated expression grid
-(default order: closed, mid, wide, o):
-  1. Splits the grid and resizes each quadrant to the reference head crop.
-  2. Runs sub-pixel ECC registration strictly on the UNCHANGED region of the head
-     (e.g. upper face when extracting mouths; nose/cheeks/brows when extracting blinks)
-     so alignment error stays < 0.2px and never shifts sideways.
-  3. Matches LAB luminance/chroma strictly on the surrounding skin ring (clamped
-     gain 0.85..1.18 so dark mouth cavities stay crisp).
-  4. Cuts a tight softly-feathered elliptical RGBA patch strictly inside the target
-     ellipse (preventing fat-cheek spill and mechanical-jaw shoulder doubling).
-  5. Writes a 200% zoom QA composite sheet pasted onto the original plate so you
-     can visually verify alignment and seam blending before rendering.
+  - Fixed flat region swaps (`--mode region`) that cannot detach as independent silhouettes
+    (cyclic fireplace flames, candle wicks, glowing gauges, or flat recessed robot LED panels).
+  - For speaking characters on `#dcdcdc` gray, use Detached Full Replacement Heads (`segment.py --grid --align-heads`).
 
 Example:
-  python3 <SKILL_DIR>/scripts/extract_face_pack.py \
+  uv run "{skill-root}/scripts/extract_face_pack.py" \
     --ref-plate raw/stage_plate.png \
-    --grid-image raw/alex_mouths_2x2.jpg \
+    --grid-image raw/hearth_flames_2x2.jpg \
     --head-crop 420,180,260,260 \
     --patch-ellipse 132,188,36,24 \
-    --out-dir layers/mouths/alex \
-    --qa-sheet qa/alex_mouths_qa.jpg
+    --out-dir assets/props/hearth_flames \
+    --qa-sheet qa/hearth_flames_qa.jpg --json
 """
 from __future__ import annotations
 
 import argparse
 import json
 import pathlib
+import sys
 
-from _env import ensure_venv_python
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-
-import cv2
-import numpy as np
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 
 def align_excluding_target(
@@ -53,7 +38,11 @@ def align_excluding_target(
     cand_bgr: np.ndarray,
     exclude_rect: tuple[int, int, int, int],
     mode: str,
-) -> tuple[np.ndarray, float, float]:
+) -> tuple[np.ndarray, float, float, bool]:
+    """Align `cand_bgr` onto `ref_bgr` using ECC outside `exclude_rect`.
+
+    Returns `(aligned_bgr, correlation, abs_tx_px, converged)`.
+    """
     h, w = ref_bgr.shape[:2]
     cand_rs = cv2.resize(cand_bgr, (w, h), interpolation=cv2.INTER_LANCZOS4)
     ref_g = cv2.cvtColor(ref_bgr, cv2.COLOR_BGR2GRAY)
@@ -83,10 +72,10 @@ def align_excluding_target(
                 flags=cv2.INTER_LANCZOS4 + cv2.WARP_INVERSE_MAP,
                 borderMode=cv2.BORDER_REPLICATE,
             )
-            return aligned, float(cc), tx
+            return aligned, float(cc), tx, True
         except cv2.error:
             continue
-    return cand_rs, 0.0, 0.0
+    return cand_rs, 0.0, 0.0, False
 
 
 def color_match_skin_ring(
@@ -96,13 +85,13 @@ def color_match_skin_ring(
     cy: float,
     rx: float,
     ry: float,
-) -> np.ndarray:
+) -> tuple[np.ndarray, bool]:
     h, w = ref_bgr.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w]
     d = np.sqrt(((xx - cx) / max(1.0, rx)) ** 2 + ((yy - cy) / max(1.0, ry)) ** 2)
     ring = (d >= 0.75) & (d <= 1.25)
     if ring.sum() < 30:
-        return aligned_bgr
+        return aligned_bgr, False
 
     ref_lab = cv2.cvtColor(ref_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
     cand_lab = cv2.cvtColor(aligned_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
@@ -112,7 +101,7 @@ def color_match_skin_ring(
         rs, cs = ref_lab[:, :, ch][ring].std() + 1e-4, cand_lab[:, :, ch][ring].std() + 1e-4
         gain = float(np.clip(rs / cs, 0.85, 1.18))
         out_lab[:, :, ch] = np.clip((cand_lab[:, :, ch] - cm) * gain + rm, 0.0, 255.0)
-    return cv2.cvtColor(out_lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
+    return cv2.cvtColor(out_lab.astype(np.uint8), cv2.COLOR_LAB2BGR), True
 
 
 def make_feathered_ellipse_patch(
@@ -137,24 +126,26 @@ def make_feathered_ellipse_patch(
 
     inner = max(0.2, 1.0 - feather)
     alpha = np.clip((1.0 - d) / max(1e-4, 1.0 - inner), 0.0, 1.0)
-    alpha = alpha * alpha * (3.0 - 2.0 * alpha)  # smoothstep feather
+    alpha = alpha * alpha * (3.0 - 2.0 * alpha)
     bgra = np.dstack([sub, (alpha * 255.0).round().astype(np.uint8)])
     return bgra, (x0, y0, x1, y1)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Extract sub-pixel aligned, LAB-matched stop-motion mouth or blink patches.")
-    ap.add_argument("--ref-plate", required=True, help="Original reference plate or head image.")
-    ap.add_argument("--grid-image", required=True, help="2x2 generated expression sheet (or 1x1 single image with --grid 1x1).")
-    ap.add_argument("--head-crop", required=True, help="Head crop in ref-plate coords: x,y,w,h (use 0,0,W,H if ref is already cropped).")
-    ap.add_argument("--patch-ellipse", required=True, help="Target patch ellipse in head-crop local coords: cx,cy,rx,ry.")
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Extract sub-pixel aligned, LAB-matched fixed-surface swap patches.")
+    ap.add_argument("--ref-plate", required=True, help="Original reference plate or crop image.")
+    ap.add_argument("--grid-image", required=True, help="2x2 generated state sheet (or 1x1 single image with --grid 1x1).")
+    ap.add_argument("--head-crop", required=True, help="Target region crop in ref-plate coords: x,y,w,h (use 0,0,W,H if already cropped).")
+    ap.add_argument("--patch-ellipse", required=True, help="Target patch ellipse in crop-local coords: cx,cy,rx,ry.")
     ap.add_argument("--out-dir", required=True, help="Output directory for RGBA PNG patches + pack_meta.json.")
     ap.add_argument("--qa-sheet", required=True, help="Output path for 200%% zoom visual QA proof sheet.")
     ap.add_argument("--grid", default="2x2", help="Grid layout RxC (default 2x2).")
     ap.add_argument("--names", default="closed,mid,wide,o", help="Comma-separated cell names.")
     ap.add_argument("--mode", default="region", choices=["region", "mouth", "blink"])
     ap.add_argument("--feather", type=float, default=0.30, help="Elliptical edge feather fraction (default 0.30).")
-    args = ap.parse_args()
+    ap.add_argument("--allow-unaligned", action="store_true", help="Exit 0 even if ECC fails or blink shift > 2px.")
+    ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
+    args = ap.parse_args(argv)
 
     plate = cv2.imread(args.ref_plate, cv2.IMREAD_COLOR)
     grid_img = cv2.imread(args.grid_image, cv2.IMREAD_COLOR)
@@ -164,6 +155,8 @@ def main() -> int:
     hx, hy, hw, hh = [int(v) for v in args.head_crop.split(",")]
     cx, cy, rx, ry = [float(v) for v in args.patch_ellipse.split(",")]
     ref_head = plate[hy : hy + hh, hx : hx + hw]
+    if ref_head.size == 0:
+        raise SystemExit(f"Empty --head-crop {args.head_crop} on plate size {plate.shape[1]}x{plate.shape[0]}.")
 
     rows, cols = [int(v) for v in args.grid.lower().split("x")]
     names = [n.strip() for n in args.names.split(",")]
@@ -184,9 +177,12 @@ def main() -> int:
         "head_crop": [hx, hy, hw, hh],
         "patch_ellipse_local": [cx, cy, rx, ry],
         "mode": args.mode,
+        "qa_sheet": str(qa_path),
         "patches": {},
+        "errors": [],
     }
     qa_tiles: list[np.ndarray] = []
+    log_stream = sys.stderr if args.json else sys.stdout
 
     idx = 0
     for r in range(rows):
@@ -197,8 +193,8 @@ def main() -> int:
             x1, y1 = int(round((c + 0.99) * cw)), int(round((r + 0.99) * ch))
             cell = grid_img[y0:y1, x0:x1]
 
-            aligned, cc, tx = align_excluding_target(ref_head, cell, exclude, args.mode)
-            matched = color_match_skin_ring(ref_head, aligned, cx, cy, rx, ry)
+            aligned, cc, tx, converged = align_excluding_target(ref_head, cell, exclude, args.mode)
+            matched, ring_ok = color_match_skin_ring(ref_head, aligned, cx, cy, rx, ry)
             patch_bgra, (px0, py0, px1, py1) = make_feathered_ellipse_patch(
                 matched, cx, cy, rx, ry, feather=args.feather
             )
@@ -206,19 +202,24 @@ def main() -> int:
             out_png = out_dir / f"{name}.png"
             cv2.imwrite(str(out_png), patch_bgra)
 
-            # Composite back onto ref_head for visual QA
+            shift_warn = bool(args.mode == "blink" and tx > 2.0)
+            if not converged:
+                meta["errors"].append(f"{name}: ECC alignment failed to converge")
+            if shift_warn:
+                meta["errors"].append(f"{name}: blink horizontal shift {tx:.2f}px exceeds 2.0px")
+
             comp = ref_head.copy().astype(np.float32)
             a = patch_bgra[:, :, 3:4].astype(np.float32) / 255.0
             comp[py0:py1, px0:px1] = patch_bgra[:, :, :3] * a + comp[py0:py1, px0:px1] * (1.0 - a)
             tile = cv2.resize(comp.astype(np.uint8), (hw * 2, hh * 2), interpolation=cv2.INTER_CUBIC)
-            warn = " WARN:SHIFT" if args.mode == "blink" and tx > 2.0 else ""
+            warn_tag = " FAIL:ECC" if not converged else (" WARN:SHIFT" if shift_warn else "")
             cv2.putText(
                 tile,
-                f"{name} | cc={cc:.3f} tx={tx:.1f}px{warn}",
+                f"{name} | cc={cc:.3f} tx={tx:.1f}px{warn_tag}",
                 (10, 28),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
-                (0, 255, 180) if not warn else (0, 80, 255),
+                (0, 255, 180) if not warn_tag else (0, 80, 255),
                 2,
                 cv2.LINE_AA,
             )
@@ -228,19 +229,26 @@ def main() -> int:
                 "file": out_png.name,
                 "plate_xy": [hx + px0, hy + py0],
                 "size": [px1 - px0, py1 - py0],
+                "aligned": converged,
+                "ring_matched": ring_ok,
+                "shift_warning": shift_warn,
                 "ecc_cc": round(cc, 4),
                 "ecc_tx_px": round(tx, 2),
             }
-            print(f"  [{name}] cc={cc:.3f} tx={tx:.2f}px -> {out_png}")
+            print(f"  [{name}] aligned={converged} cc={cc:.3f} tx={tx:.2f}px -> {out_png}", file=log_stream)
 
-    # Assemble QA grid
-    row_imgs = []
-    for r in range(rows):
-        row_imgs.append(np.hstack(qa_tiles[r * cols : (r + 1) * cols]))
+    row_imgs = [np.hstack(qa_tiles[r * cols : (r + 1) * cols]) for r in range(rows)]
     cv2.imwrite(str(qa_path), np.vstack(row_imgs), [int(cv2.IMWRITE_JPEG_QUALITY), 95])
-    (out_dir / "pack_meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"Wrote QA proof sheet -> {qa_path}")
-    return 0
+    meta["ok"] = len(meta["errors"]) == 0 or args.allow_unaligned
+    (out_dir / "pack_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(meta, indent=2))
+    else:
+        print(f"Wrote QA proof sheet -> {qa_path}")
+        for err in meta["errors"]:
+            print(f"error: {err}", file=sys.stderr)
+    return 0 if meta["ok"] else 1
 
 
 if __name__ == "__main__":

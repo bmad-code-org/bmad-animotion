@@ -1,0 +1,20 @@
+{
+  "name": "bmad-animotion",
+  "interface": {
+    "displayName": "BMad Animotion"
+  },
+  "plugins": [
+    {
+      "name": "bmad-animotion",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

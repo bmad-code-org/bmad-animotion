@@ -4,39 +4,22 @@
     "name": "Brian (BMad) Madison"
   },
   "metadata": {
-    "description": "Direct and produce 2.5D animated cutout, miniature, stop-motion, or illustrated 2D films in HyperFrames with zero generative AI video and zero 3D rebuilds."
+    "description": "Annie, the Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations."
   },
-  "license": "MIT",
-  "homepage": "https://github.com/bmad-code-org/bmad-animotion",
-  "repository": "https://github.com/bmad-code-org/bmad-animotion",
-  "keywords": [
-    "bmad",
-    "animation",
-    "2.5d",
-    "stop-motion",
-    "cutout",
-    "hyperframes",
-    "video",
-    "rigging",
-    "webgl",
-    "threejs",
-    "skills"
-  ],
   "plugins": [
     {
       "name": "bmad-animotion",
-      "source": "./",
       "version": "1.0.0",
-      "description": "Direct and produce 2.5D animated cutout, miniature, stop-motion, or illustrated 2D films in HyperFrames with local matting, depth parallax, dynamic normal-map lighting, 3D particles, modular rigging, interactive preview, and visual QA.",
+      "description": "Annie, the Animotion Director: ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations — cutout, illustrated, miniature, and stop-motion videos with modular scenes, expressive characters, synced audio, and visual verification.",
       "author": {
         "name": "Brian (BMad) Madison"
       },
       "homepage": "https://github.com/bmad-code-org/bmad-animotion",
       "repository": "https://github.com/bmad-code-org/bmad-animotion",
-      "license": "MIT",
-      "category": "Creative",
+      "license": "Apache-2.0",
       "keywords": [
         "bmad",
+        "animotion",
         "animation",
         "2.5d",
         "stop-motion",
@@ -48,9 +31,9 @@
         "threejs",
         "skills"
       ],
-      "skills": [
-        "./skills/bmad-animotion"
-      ]
+      "source": "./",
+      "category": "Productivity",
+      "strict": true
     }
   ]
 }

@@ -1,3 +1,8 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Shared environment discovery, hardware profiling, user config, and auto-venv re-exec for bmad-animotion."""
 from __future__ import annotations
 
@@ -10,10 +15,16 @@ import subprocess
 import sys
 from typing import Any
 
+sys.dont_write_bytecode = True
+
 SKILL_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_HOME_ROOT = pathlib.Path.home() / ".local" / "share" / "bmad-animotion"
 DEFAULT_TOOLS_ROOT = DEFAULT_HOME_ROOT / "2d-tools"
 DEFAULT_CONFIG_PATH = DEFAULT_HOME_ROOT / "config.json"
+
+
+class ConfigError(RuntimeError):
+    """Raised when the user-local bmad-animotion config.json exists but cannot be parsed."""
 
 
 def resolve_config_path() -> pathlib.Path:
@@ -29,9 +40,11 @@ def load_config() -> dict[str, Any]:
         return {}
     try:
         data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"Corrupt or unreadable config at {cfg_path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"Expected JSON object in {cfg_path}, got {type(data).__name__}")
+    return data
 
 
 def save_config(cfg: dict[str, Any]) -> pathlib.Path:
@@ -87,17 +100,18 @@ def resolve_hyperframes_cmd(cwd: pathlib.Path | None = None) -> list[str]:
     return ["npx", "--yes", "hyperframes@latest"]
 
 
-def _detect_ram_gb() -> float:
+def _detect_ram_gb() -> tuple[float | None, str | None]:
     sys_name = platform.system()
     try:
         if sys_name == "Darwin":
             out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=5).strip()
-            return round(int(out) / (1024 ** 3), 1)
+            return round(int(out) / (1024**3), 1), None
         if sys_name == "Linux":
             for line in pathlib.Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
                 if line.startswith("MemTotal:"):
                     kb = int(line.split()[1])
-                    return round(kb / (1024 ** 2), 1)
+                    return round(kb / (1024**2), 1), None
+            return None, "MemTotal entry missing in /proc/meminfo"
         if sys_name == "Windows":
             import ctypes
 
@@ -117,15 +131,15 @@ def _detect_ram_gb() -> float:
             stat = MEMORYSTATUSEX()
             stat.dwLength = ctypes.sizeof(stat)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
-            return round(stat.ullTotalPhys / (1024 ** 3), 1)
-    except Exception:
-        pass
-    return 16.0
+            return round(stat.ullTotalPhys / (1024**3), 1), None
+        return None, f"unsupported OS for RAM probe: {sys_name}"
+    except Exception as exc:
+        return None, str(exc)
 
 
-def _detect_ffmpeg_hw_encoders() -> list[str]:
+def _detect_ffmpeg_hw_encoders() -> tuple[list[str], str | None]:
     if not shutil.which("ffmpeg"):
-        return []
+        return [], "ffmpeg not found on PATH"
     try:
         out = subprocess.check_output(
             ["ffmpeg", "-hide_banner", "-encoders"],
@@ -133,13 +147,13 @@ def _detect_ffmpeg_hw_encoders() -> list[str]:
             text=True,
             timeout=10,
         )
-    except Exception:
-        return []
+    except Exception as exc:
+        return [], str(exc)
     found = []
     for enc in ("h264_videotoolbox", "h264_nvenc", "h264_vaapi", "h264_qsv", "h264_amf"):
         if enc in out:
             found.append(enc)
-    return found
+    return found, None
 
 
 def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float | None = None) -> dict[str, Any]:
@@ -148,22 +162,22 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
     arch = platform.machine().lower()
     is_apple_silicon = sys_name == "Darwin" and arch in ("arm64", "aarch64")
     cpu_cores = os.cpu_count() or 4
-    ram_gb = _detect_ram_gb()
-    hw_encoders = _detect_ffmpeg_hw_encoders()
+    ram_gb, ram_error = _detect_ram_gb()
+    hw_encoders, encoder_error = _detect_ffmpeg_hw_encoders()
 
     device = torch_device
     if not device:
         device = "mps" if is_apple_silicon else ("cuda" if "h264_nvenc" in hw_encoders else "cpu")
 
-    # Compute memory-safe HyperFrames worker & chapter parallelism budget (~350-500 MB per headless Chrome worker)
-    # Keep total concurrent Chrome workers <= min(cpu_cores, max(2, int((ram_gb - 6) * 0.7)))
-    ram_worker_cap = max(2, int(max(2.0, ram_gb - 6.0) * 0.75))
+    # Conservative fallback budget (8 GB assumed) when RAM probe fails, while reporting ram_gb=None transparently.
+    budget_ram = ram_gb if ram_gb is not None else 8.0
+    ram_worker_cap = max(2, int(max(2.0, budget_ram - 6.0) * 0.75))
     total_worker_budget = min(max(2, cpu_cores - 2), ram_worker_cap, 20)
 
-    if cpu_cores >= 14 and ram_gb >= 48:
+    if cpu_cores >= 14 and budget_ram >= 48:
         parallel_chapters = 2
         workers_per_chapter = max(4, min(8, total_worker_budget // 2))
-    elif cpu_cores >= 10 and ram_gb >= 32:
+    elif cpu_cores >= 10 and budget_ram >= 32:
         parallel_chapters = 2
         workers_per_chapter = max(3, min(6, total_worker_budget // 2))
     else:
@@ -171,10 +185,9 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
         workers_per_chapter = max(2, min(8, total_worker_budget))
 
     use_gpu_encode = bool(hw_encoders)
-    kokoro_backend = "mlx" if is_apple_silicon else "kokoro-onnx"
+    kokoro_backend = "mlx" if is_apple_silicon else "kokoro"
 
-    # Recommend optional packs based on available memory & accelerator
-    eff_mem = cuda_vram_gb if (device == "cuda" and cuda_vram_gb) else ram_gb
+    eff_mem = cuda_vram_gb if (device == "cuda" and cuda_vram_gb) else budget_ram
     recommended_packs = ["core", "cleanplate"]
     if device in ("mps", "cuda") and eff_mem >= 24:
         recommended_packs.append("lighting")
@@ -183,6 +196,12 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
         recommended_packs.append("audio-fx")
 
     hf_bin = shutil.which("hyperframes")
+    probe_errors: dict[str, str] = {}
+    if ram_error:
+        probe_errors["ram"] = ram_error
+    if encoder_error:
+        probe_errors["ffmpeg_hw_encoders"] = encoder_error
+
     return {
         "os": sys_name,
         "arch": arch,
@@ -194,6 +213,7 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
         "ffmpeg_hw_encoders": hw_encoders,
         "hyperframes_bin": hf_bin,
         "kokoro_backend": kokoro_backend,
+        "probe_errors": probe_errors,
         "render_defaults": {
             "parallel_chapters": parallel_chapters,
             "workers_per_chapter": workers_per_chapter,
@@ -206,7 +226,7 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
 
 
 def ensure_venv_python() -> None:
-    """Re-exec current script inside the 2d-tools Python 3.12 venv if not already there."""
+    """Re-exec current script inside the 2d-tools Python 3.12 venv if present and not already active."""
     if os.environ.get("ANIMOTION_NO_REEXEC") == "1":
         return
     venv_py = resolve_venv_python()

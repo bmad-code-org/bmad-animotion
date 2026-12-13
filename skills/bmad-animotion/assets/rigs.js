@@ -295,8 +295,9 @@ export function drawArticulatedRig(ctx, rig, imgs, darkImgs, pose = {}) {
   const forearmKey = pose.forearmPart || (parts.forearm_open ? "forearm_open" : "forearm");
   const faSpec = parts[forearmKey];
 
+  const shinEnd = shinSpec.ankle || shinSpec.end;
   const L1_leg = Math.hypot(parts.thigh.end[0] - parts.thigh.pivot[0], parts.thigh.end[1] - parts.thigh.pivot[1]) * parts.thigh.scale;
-  const L2_leg = Math.hypot(shinSpec.ankle[0] - shinSpec.pivot[0], shinSpec.ankle[1] - shinSpec.pivot[1]) * shinSpec.scale;
+  const L2_leg = Math.hypot(shinEnd[0] - shinSpec.pivot[0], shinEnd[1] - shinSpec.pivot[1]) * shinSpec.scale;
   const L1_arm = Math.hypot(parts.upper_arm.end[0] - parts.upper_arm.pivot[0], parts.upper_arm.end[1] - parts.upper_arm.pivot[1]) * parts.upper_arm.scale;
   const L2_arm = Math.hypot(faSpec.end[0] - faSpec.pivot[0], faSpec.end[1] - faSpec.pivot[1]) * faSpec.scale;
 
@@ -339,11 +340,11 @@ export function drawArticulatedRig(ctx, rig, imgs, darkImgs, pose = {}) {
   drawPartMatrix(ctx, dImgs[forearmKey], matMul(stageMat, makeLimb(fArmIK.jx, fArmIK.jy, fArmIK.theta2, faSpec)));
   drawPartMatrix(ctx, dImgs.thigh, matMul(stageMat, makeLimb(hipFar.x, hipFar.y, fLegIK.theta1, parts.thigh)));
   const fShinLocal = makeLimb(fLegIK.jx, fLegIK.jy, fLegIK.theta2, shinSpec);
+  drawPartMatrix(ctx, shinDark, matMul(stageMat, fShinLocal));
   if (bootSpec && dImgs.boot) {
-    const fAnk = matApplyPoint(fShinLocal, shinSpec.ankle[0], shinSpec.ankle[1]);
+    const fAnk = matApplyPoint(fShinLocal, shinEnd[0], shinEnd[1]);
     drawPartMatrix(ctx, dImgs.boot, matMul(stageMat, makeBoot(fAnk.x, fAnk.y, (ff.tiltDeg || 0) * DEG2RAD, bootSpec)));
   }
-  drawPartMatrix(ctx, shinDark, matMul(stageMat, fShinLocal));
 
   // Pelvis, Torso (+ un-mirrored badge), Head
   drawPartMatrix(ctx, imgs.pelvis, matMul(stageMat, pelvisLocal));
@@ -368,11 +369,11 @@ export function drawArticulatedRig(ctx, rig, imgs, darkImgs, pose = {}) {
   // Near leg & near arm
   drawPartMatrix(ctx, imgs.thigh, matMul(stageMat, makeLimb(hipNear.x, hipNear.y, nLegIK.theta1, parts.thigh)));
   const nShinLocal = makeLimb(nLegIK.jx, nLegIK.jy, nLegIK.theta2, shinSpec);
+  drawPartMatrix(ctx, shinImg, matMul(stageMat, nShinLocal));
   if (bootSpec && imgs.boot) {
-    const nAnk = matApplyPoint(nShinLocal, shinSpec.ankle[0], shinSpec.ankle[1]);
+    const nAnk = matApplyPoint(nShinLocal, shinEnd[0], shinEnd[1]);
     drawPartMatrix(ctx, imgs.boot, matMul(stageMat, makeBoot(nAnk.x, nAnk.y, (nf.tiltDeg || 0) * DEG2RAD, bootSpec)));
   }
-  drawPartMatrix(ctx, shinImg, matMul(stageMat, nShinLocal));
   drawPartMatrix(ctx, imgs.upper_arm, matMul(stageMat, makeLimb(shNear.x, shNear.y, nArmIK.theta1, parts.upper_arm)));
   drawPartMatrix(ctx, imgs[forearmKey], matMul(stageMat, makeLimb(nArmIK.jx, nArmIK.jy, nArmIK.theta2, faSpec)));
 

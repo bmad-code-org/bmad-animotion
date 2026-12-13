@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "numpy>=1.26",
+#   "soundfile>=0.12",
+#   "faster-whisper>=1.0",
+#   "mlx-audio; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "misaki[en]; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "num2words; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "phonemizer-fork; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "kokoro>=0.9; sys_platform != 'darwin' or platform_machine != 'arm64'",
+# ]
+# ///
 """
 Portable, cross-platform Audio-First Dialogue, Alignment, Foley, Score Mixing & One-Command
 Voice-Swap Engine for `bmad-animotion`.
@@ -9,12 +22,12 @@ Script format (`script.md`):
   - `01_sidekick` [curious]: Reply line here.
 
 Modes:
-  1. Initial $0 local scratch build (platform-aware Kokoro + faster-whisper + unified -14 LUFS mix):
-       python3 <SKILL_DIR>/scripts/build_audio.py --project ./my-film --stage all
+  1. Initial $0 local scratch build (Apple Silicon MLX Kokoro or cross-platform PyTorch Kokoro + faster-whisper + unified -14 LUFS mix):
+       uv run "{skill-root}/scripts/build_audio.py" --project ./my-film --stage all
   2. Seamless final master voice swap (after dropping recorded WAVs into `audio/stems/00_*.wav`):
-       python3 <SKILL_DIR>/scripts/build_audio.py --project ./my-film --stage align,mix
+       uv run "{skill-root}/scripts/build_audio.py" --project ./my-film --stage align,mix
 
-Never overwrites existing stem WAVs unless `--force-tts` is explicitly passed!
+Never overwrites existing stem WAVs unless `--force-tts` is explicitly passed.
 """
 from __future__ import annotations
 
@@ -28,16 +41,20 @@ import subprocess
 import sys
 from typing import Any
 
-import numpy as np
-import soundfile as sf
+sys.dont_write_bytecode = True
+
+import numpy as np  # noqa: E402
+import soundfile as sf  # noqa: E402
 
 SR_OUT = 48000
+VISEME_HZ = 30
+VALID_STAGES = frozenset({"tts", "align", "mix", "all"})
 
 
 def _default_tts_backend() -> str:
     if platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64"):
         return "mlx"
-    return "kokoro-onnx"
+    return "kokoro"
 
 
 def load_audio_config(project_dir: pathlib.Path, cfg_path: str | None) -> dict[str, Any]:
@@ -98,8 +115,31 @@ def parse_script(script_md: pathlib.Path, cfg: dict[str, Any]) -> tuple[list[dic
     return cues, chapters_meta
 
 
+def _read_wav_resampled(wav_path: pathlib.Path, *, channels: int) -> np.ndarray:
+    """Read a WAV file at SR_OUT (48 kHz), resampling via FFmpeg when input sample rate differs."""
+    data, sr = sf.read(str(wav_path), dtype="float32")
+    if sr != SR_OUT:
+        tmp = wav_path.with_suffix(".48k_tmp.wav")
+        try:
+            subprocess.check_call(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(wav_path), "-ar", str(SR_OUT), "-ac", str(channels), str(tmp)]
+            )
+            data, _ = sf.read(str(tmp), dtype="float32")
+        finally:
+            tmp.unlink(missing_ok=True)
+    if channels == 1:
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+    else:
+        if data.ndim == 1:
+            data = np.stack([data, data], axis=1)
+        elif data.shape[1] > 2:
+            data = data[:, :2]
+    return data.astype(np.float32)
+
+
 def _postprocess_stem(audio: np.ndarray, sr: int, out_wav: pathlib.Path) -> float:
-    """Gentle onset-preserving trim + 48kHz mono PCM16 normalization (never clips soft consonants!)."""
+    """Gentle onset-preserving trim + 48kHz mono PCM16 normalization (never clips soft consonants)."""
     peak = float(np.max(np.abs(audio))) + 1e-8
     mask = np.abs(audio) > peak * 0.0015
     if mask.any():
@@ -109,14 +149,16 @@ def _postprocess_stem(audio: np.ndarray, sr: int, out_wav: pathlib.Path) -> floa
     audio = audio / (float(np.max(np.abs(audio))) + 1e-8) * 0.84
     tmp = out_wav.with_suffix(".tmp_raw.wav")
     sf.write(str(tmp), audio.astype(np.float32), sr, subtype="PCM_16")
-    subprocess.check_call(
-        [
-            "ffmpeg", "-y", "-v", "error", "-i", str(tmp),
-            "-af", "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=9",
-            "-ar", str(SR_OUT), "-ac", "1", "-c:a", "pcm_s16le", str(out_wav),
-        ]
-    )
-    tmp.unlink(missing_ok=True)
+    try:
+        subprocess.check_call(
+            [
+                "ffmpeg", "-y", "-v", "error", "-i", str(tmp),
+                "-af", "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=9",
+                "-ar", str(SR_OUT), "-ac", "1", "-c:a", "pcm_s16le", str(out_wav),
+            ]
+        )
+    finally:
+        tmp.unlink(missing_ok=True)
     return len(sf.read(str(out_wav))[0]) / float(SR_OUT)
 
 
@@ -127,24 +169,30 @@ def generate_scratch_tts(
     backend: str,
     force: bool = False,
     only_stems: set[str] | None = None,
-) -> None:
+    log_stream=sys.stdout,
+) -> list[str]:
     stems_dir = project_dir / "audio" / "stems"
     stems_dir.mkdir(parents=True, exist_ok=True)
+    known_ids = {c["id"] for c in cues}
     if only_stems:
+        unknown = sorted(only_stems - known_ids)
+        if unknown:
+            raise SystemExit(f"Unknown --only-stems ID(s): {', '.join(unknown)}. Available: {', '.join(sorted(known_ids))}")
         needed = [c for c in cues if c["id"] in only_stems]
     else:
         needed = [c for c in cues if force or not (project_dir / c["wav"]).exists()]
     if not needed:
-        print(f"[tts] All {len(cues)} stems exist (preserving existing/master WAVs).")
-        return
+        print(f"[tts] All {len(cues)} stems exist (preserving existing/master WAVs).", file=log_stream)
+        return []
 
     voices_cfg = cfg.get("voices") or {}
     default_voice = {"voice": "af_heart", "lang_code": "a", "speed": 1.05}
+    generated: list[str] = []
 
     if backend == "mlx":
         from mlx_audio.tts.utils import load_model
 
-        print(f"[tts:mlx] Loading mlx-community/Kokoro-82M-bf16 for {len(needed)} stems...")
+        print(f"[tts:mlx] Loading mlx-community/Kokoro-82M-bf16 for {len(needed)} stems...", file=log_stream)
         model = load_model("mlx-community/Kokoro-82M-bf16")
         for idx, cue in enumerate(needed, 1):
             vcfg = {**default_voice, **voices_cfg.get(cue["speaker"], {})}
@@ -159,30 +207,38 @@ def generate_scratch_tts(
                 chunks.append(np.asarray(res.audio, dtype=np.float32).reshape(-1))
                 sr = getattr(res, "sample_rate", 24000) or 24000
             dur = _postprocess_stem(np.concatenate(chunks), sr, project_dir / cue["wav"])
-            print(f"  [{idx:02d}/{len(needed):02d}] {cue['id']} ({dur:.2f}s)")
+            generated.append(cue["id"])
+            print(f"  [{idx:02d}/{len(needed):02d}] {cue['id']} ({dur:.2f}s)", file=log_stream)
     else:
-        # Cross-platform PyTorch `kokoro` (Linux / Windows / CUDA / Intel Mac)
         from kokoro import KPipeline
 
-        print(f"[tts:kokoro] Loading cross-platform Kokoro KPipeline for {len(needed)} stems...")
+        print(f"[tts:kokoro] Loading cross-platform Kokoro KPipeline for {len(needed)} stems...", file=log_stream)
         pipes: dict[str, Any] = {}
         for idx, cue in enumerate(needed, 1):
             vcfg = {**default_voice, **voices_cfg.get(cue["speaker"], {})}
             lc = vcfg["lang_code"]
             if lc not in pipes:
                 pipes[lc] = KPipeline(lang_code=lc)
-            chunks = [np.asarray(audio, dtype=np.float32).reshape(-1) for _, _, audio in pipes[lc](cue["tts_text"], voice=vcfg["voice"], speed=float(vcfg["speed"]))]
+            chunks = [
+                np.asarray(audio, dtype=np.float32).reshape(-1)
+                for _, _, audio in pipes[lc](cue["tts_text"], voice=vcfg["voice"], speed=float(vcfg["speed"]))
+            ]
             dur = _postprocess_stem(np.concatenate(chunks), 24000, project_dir / cue["wav"])
-            print(f"  [{idx:02d}/{len(needed):02d}] {cue['id']} ({dur:.2f}s)")
+            generated.append(cue["id"])
+            print(f"  [{idx:02d}/{len(needed):02d}] {cue['id']} ({dur:.2f}s)", file=log_stream)
+    return generated
 
 
-def compute_rms_and_visemes(wav_path: pathlib.Path, words: list[dict], fps: int) -> tuple[float, list[float], list[str]]:
+def compute_rms_and_visemes(
+    wav_path: pathlib.Path, words: list[dict], sample_hz: int = VISEME_HZ
+) -> tuple[float, list[float], list[str]]:
+    """Compute normalized RMS and vowel-aware visemes at `sample_hz` (always 30 Hz for `rms30`/`visemes30`)."""
     data, sr = sf.read(str(wav_path), dtype="float32")
     if data.ndim > 1:
         data = data.mean(axis=1)
     dur = len(data) / float(sr)
-    n_frames = max(1, int(math.ceil(dur * fps)))
-    hop = sr / float(fps)
+    n_frames = max(1, int(math.ceil(dur * sample_hz)))
+    hop = sr / float(sample_hz)
     raw_rms = []
     for f in range(n_frames):
         s0 = int(f * hop)
@@ -198,7 +254,7 @@ def compute_rms_and_visemes(wav_path: pathlib.Path, words: list[dict], fps: int)
     wide_vowels = set("aei")
     visemes: list[str] = []
     for f in range(n_frames):
-        t = (f + 0.5) / fps
+        t = (f + 0.5) / sample_hz
         amp = float(norm[f])
         if amp < 0.14:
             visemes.append("closed")
@@ -225,10 +281,11 @@ def align_and_build_timeline(
     chapters_meta: dict[int, dict],
     cfg: dict[str, Any],
     fps: int,
+    log_stream=sys.stdout,
 ) -> dict[str, Any]:
     from faster_whisper import WhisperModel
 
-    print("[align] Loading faster-whisper base.en for exact word timestamps...")
+    print("[align] Loading faster-whisper base.en for exact word timestamps...", file=log_stream)
     wmodel = WhisperModel("base.en", device="cpu", compute_type="int8")
 
     by_chapter: dict[int, list[dict]] = {ch: [] for ch in sorted(chapters_meta)}
@@ -257,7 +314,8 @@ def align_and_build_timeline(
             if seg.words:
                 for w in seg.words:
                     words.append({"word": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
-        dur, rms, visemes = compute_rms_and_visemes(wav_path, words, fps)
+        # Always compute rms30/visemes30 at 30 Hz so keys stay truthful regardless of video fps (24/30/60).
+        dur, rms, visemes = compute_rms_and_visemes(wav_path, words, sample_hz=VISEME_HZ)
         entry = dict(cue)
         entry.update({"duration": dur, "heard_text": " ".join(heard).strip(), "words": words, "rms30": rms, "visemes30": visemes})
         by_chapter[cue["chapter"]].append(entry)
@@ -298,11 +356,12 @@ def align_and_build_timeline(
             }
         )
         global_cursor = round(global_cursor + ch_dur, 4)
-        print(f"  Ch{ch_num} ({meta['id']}): {len(ch_cues)} cues -> {ch_dur:.2f}s ({int(round(ch_dur * fps))} frames)")
+        print(f"  Ch{ch_num} ({meta['id']}): {len(ch_cues)} cues -> {ch_dur:.2f}s ({int(round(ch_dur * fps))} frames)", file=log_stream)
 
     timeline = {
         "title": cfg.get("title") or project_dir.name,
         "fps": fps,
+        "viseme_hz": VISEME_HZ,
         "sample_rate": SR_OUT,
         "total_duration": global_cursor,
         "total_frames": int(round(global_cursor * fps)),
@@ -312,7 +371,7 @@ def align_and_build_timeline(
     out_json = project_dir / "audio" / "timeline.json"
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(timeline, indent=2) + "\n", encoding="utf-8")
-    print(f"[align] Wrote {out_json} ({global_cursor:.2f}s total)")
+    print(f"[align] Wrote {out_json} ({global_cursor:.2f}s total)", file=log_stream)
     return timeline
 
 
@@ -338,7 +397,25 @@ def two_pass_loudnorm(in_wav: pathlib.Path, out_wav: pathlib.Path, target_lufs: 
     )
 
 
-def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: dict[str, Any]) -> None:
+def validate_foley_plan(foley_plan: list[dict], timeline: dict[str, Any], sfx_bank: dict[str, np.ndarray]) -> None:
+    """Fail non-zero if foley_plan references unknown chapters, cues, or missing SFX WAVs."""
+    chapters_by_num = {ch["chapter"]: {c["id"] for c in ch["cues"]} for ch in timeline["chapters"]}
+    errors: list[str] = []
+    for idx, hit in enumerate(foley_plan):
+        ch_num = hit.get("chapter")
+        cue_id = hit.get("cue")
+        sfx_name = hit.get("sfx")
+        if ch_num not in chapters_by_num:
+            errors.append(f"foley_plan[{idx}]: unknown chapter {ch_num!r}")
+        elif cue_id not in chapters_by_num[ch_num]:
+            errors.append(f"foley_plan[{idx}]: cue {cue_id!r} not found in chapter {ch_num}")
+        if sfx_name not in sfx_bank:
+            errors.append(f"foley_plan[{idx}]: SFX '{sfx_name}.wav' not found in audio/sfx/")
+    if errors:
+        raise SystemExit("Invalid foley_plan:\n  - " + "\n  - ".join(errors))
+
+
+def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: dict[str, Any], log_stream=sys.stdout) -> list[str]:
     audio_dir = project_dir / "audio"
     ch_audio_dir = audio_dir / "chapters"
     ch_audio_dir.mkdir(parents=True, exist_ok=True)
@@ -348,14 +425,7 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
     if music_files:
         chunks = []
         for mf in music_files:
-            md, msr = sf.read(str(mf), dtype="float32")
-            if md.ndim == 1:
-                md = np.stack([md, md], axis=1)
-            if msr != SR_OUT:
-                tmp = mf.with_suffix(".48k.wav")
-                subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", str(mf), "-ar", str(SR_OUT), "-ac", "2", str(tmp)])
-                md, _ = sf.read(str(tmp), dtype="float32")
-                tmp.unlink(missing_ok=True)
+            md = _read_wav_resampled(mf, channels=2)
             rms = float(np.sqrt(np.mean(md * md) + 1e-12))
             chunks.append(md * (0.042 / max(rms, 1e-5)))
         long_bed = chunks[0]
@@ -370,16 +440,14 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
     else:
         long_bed = np.zeros((total_samples, 2), dtype=np.float32)
 
-    sfx_bank = {}
+    sfx_bank: dict[str, np.ndarray] = {}
     if (audio_dir / "sfx").exists():
-        for sp in (audio_dir / "sfx").glob("*.wav"):
-            sd, _ = sf.read(str(sp), dtype="float32")
-            if sd.ndim == 1:
-                sd = np.stack([sd, sd], axis=1)
-            sfx_bank[sp.stem] = sd
+        for sp in sorted((audio_dir / "sfx").glob("*.wav")):
+            sfx_bank[sp.stem] = _read_wav_resampled(sp, channels=2)
 
     pan_map = cfg.get("speaker_pan") or {}
     foley_plan = cfg.get("foley_plan") or []
+    validate_foley_plan(foley_plan, timeline, sfx_bank)
     full_unmastered = []
 
     for ch in timeline["chapters"]:
@@ -393,9 +461,7 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
         dialogue = np.zeros((n_samp, 2), dtype=np.float32)
         speech_mask = np.zeros(n_samp, dtype=np.float32)
         for cue in ch["cues"]:
-            sd, _ = sf.read(str(project_dir / cue["wav"]), dtype="float32")
-            if sd.ndim > 1:
-                sd = sd.mean(axis=1)
+            sd = _read_wav_resampled(project_dir / cue["wav"], channels=1)
             pan = float(pan_map.get(cue["speaker"], 0.0))
             gl, gr = math.sqrt(0.5 * (1.0 - pan)), math.sqrt(0.5 * (1.0 + pan))
             i0 = int(round(cue["local_start"] * SR_OUT))
@@ -406,7 +472,6 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
                 dialogue[i0:i1, 1] += seg * gr
                 speech_mask[i0:i1] = 1.0
 
-        # Smooth dilated speech ducking keeps speech >= 12 dB above music bed without pumping
         dilated = np.clip(np.convolve(speech_mask, np.ones(int(1.6 * SR_OUT), dtype=np.float32), mode="same"), 0.0, 1.0)
         smooth_sp = np.convolve(dilated, np.ones(int(0.8 * SR_OUT), dtype=np.float32) / int(0.8 * SR_OUT), mode="same")
         duck = 0.25 + (0.38 - 0.25) * (1.0 - np.clip(smooth_sp, 0.0, 1.0))
@@ -421,7 +486,7 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
         foley = np.zeros((n_samp, 2), dtype=np.float32)
         cue_map = {c["id"]: c for c in ch["cues"]}
         for hit in foley_plan:
-            if hit.get("chapter") != ch_num or hit.get("cue") not in cue_map or hit.get("sfx") not in sfx_bank:
+            if hit.get("chapter") != ch_num:
                 continue
             t_hit = cue_map[hit["cue"]]["local_end"] + float(hit.get("offset", 0.0))
             i0 = int(round(t_hit * SR_OUT))
@@ -436,11 +501,14 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
     full_out = audio_dir / "master_mix.wav"
     sf.write(str(full_raw), np.vstack([x[3] for x in full_unmastered]), SR_OUT, subtype="PCM_16")
     target_lufs = float(cfg.get("target_lufs", -14.0))
-    two_pass_loudnorm(full_raw, full_out, target_lufs=target_lufs, tp=-1.6)
-    full_raw.unlink(missing_ok=True)
+    try:
+        two_pass_loudnorm(full_raw, full_out, target_lufs=target_lufs, tp=-1.6)
+    finally:
+        full_raw.unlink(missing_ok=True)
     mastered, _ = sf.read(str(full_out), dtype="float32")
-    print(f"[mix] Unified master -> {full_out} ({len(mastered)/SR_OUT:.2f}s at {target_lufs} LUFS)")
+    print(f"[mix] Unified master -> {full_out} ({len(mastered)/SR_OUT:.2f}s at {target_lufs} LUFS)", file=log_stream)
 
+    chapter_wavs: list[str] = []
     cursor = 0
     for ch_id, ch_dur, n_samp, _ in full_unmastered:
         seg = mastered[cursor : cursor + n_samp]
@@ -448,41 +516,81 @@ def mix_all_chapters(project_dir: pathlib.Path, timeline: dict[str, Any], cfg: d
             seg = np.pad(seg, ((0, n_samp - len(seg)), (0, 0)))
         out_p = ch_audio_dir / f"{ch_id}_mix.wav"
         sf.write(str(out_p), seg, SR_OUT, subtype="PCM_16")
+        chapter_wavs.append(str(out_p))
         cursor += n_samp
-        print(f"  [mix] Sliced {out_p.name} ({ch_dur:.2f}s)")
+        print(f"  [mix] Sliced {out_p.name} ({ch_dur:.2f}s)", file=log_stream)
+    return chapter_wavs
 
 
-def main() -> int:
+def parse_stages(raw_stage: str) -> set[str]:
+    tokens = {s.strip().lower() for s in raw_stage.split(",") if s.strip()}
+    if not tokens:
+        raise SystemExit("--stage must specify at least one of: tts, align, mix, all")
+    unknown = sorted(tokens - VALID_STAGES)
+    if unknown:
+        raise SystemExit(f"Unknown --stage value(s): {', '.join(unknown)}. Valid: tts, align, mix, all")
+    return {"tts", "align", "mix"} if "all" in tokens else tokens
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build or voice-swap audio stems, timeline.json, and unified master mix.")
     ap.add_argument("--project", default=".", help="Project root directory containing script.md.")
     ap.add_argument("--script", default="", help="Override script.md path.")
     ap.add_argument("--config", default="", help="Optional audio_config.json path.")
     ap.add_argument("--stage", default="all", help="Comma-separated stages: tts,align,mix or all.")
-    ap.add_argument("--fps", type=int, default=24, help="Timeline FPS grid (default 24 for stop-motion; 30 for motion graphics).")
+    ap.add_argument("--fps", type=int, default=None, help="Override timeline FPS grid (default: audio_config.json fps or 24).")
     ap.add_argument("--tts-backend", default="auto", choices=["auto", "mlx", "kokoro"])
     ap.add_argument("--force-tts", action="store_true", help="Overwrite existing stem WAVs with scratch TTS.")
     ap.add_argument("--only-stems", default="", help="Comma-separated stem IDs to regenerate.")
-    args = ap.parse_args()
+    ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
+    args = ap.parse_args(argv)
 
+    stages = parse_stages(args.stage)
     project_dir = pathlib.Path(args.project).expanduser().resolve()
     script_md = pathlib.Path(args.script) if args.script else (project_dir / "script.md")
     cfg = load_audio_config(project_dir, args.config or None)
-    fps = int(cfg.get("fps", args.fps))
-    stages = {"tts", "align", "mix"} if args.stage == "all" else {s.strip() for s in args.stage.split(",") if s.strip()}
+    fps = args.fps if args.fps is not None else int(cfg.get("fps", 24))
     only_stems = {s.strip() for s in args.only_stems.split(",") if s.strip()} if args.only_stems else None
+    log_stream = sys.stderr if args.json else sys.stdout
 
     cues, chapters_meta = parse_script(script_md, cfg)
-    print(f"[audio] Parsed {len(cues)} stems across {len(chapters_meta)} chapter(s) from {script_md.name}")
+    print(f"[audio] Parsed {len(cues)} stems across {len(chapters_meta)} chapter(s) from {script_md.name}", file=log_stream)
 
+    generated_stems: list[str] = []
+    backend = _default_tts_backend() if args.tts_backend == "auto" else args.tts_backend
     if "tts" in stages:
-        backend = _default_tts_backend() if args.tts_backend == "auto" else args.tts_backend
-        generate_scratch_tts(project_dir, cues, cfg, backend, force=args.force_tts, only_stems=only_stems)
+        generated_stems = generate_scratch_tts(
+            project_dir, cues, cfg, backend, force=args.force_tts, only_stems=only_stems, log_stream=log_stream
+        )
     if "align" in stages:
-        timeline = align_and_build_timeline(project_dir, cues, chapters_meta, cfg, fps)
+        timeline = align_and_build_timeline(project_dir, cues, chapters_meta, cfg, fps, log_stream=log_stream)
     else:
-        timeline = json.loads((project_dir / "audio" / "timeline.json").read_text(encoding="utf-8"))
+        tl_path = project_dir / "audio" / "timeline.json"
+        if not tl_path.is_file():
+            raise SystemExit(f"Missing {tl_path}; run with --stage align first.")
+        timeline = json.loads(tl_path.read_text(encoding="utf-8"))
+
+    chapter_wavs: list[str] = []
     if "mix" in stages:
-        mix_all_chapters(project_dir, timeline, cfg)
+        chapter_wavs = mix_all_chapters(project_dir, timeline, cfg, log_stream=log_stream)
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "project": str(project_dir),
+                    "stages": sorted(stages),
+                    "fps": fps,
+                    "viseme_hz": VISEME_HZ,
+                    "tts_backend": backend,
+                    "generated_stems": generated_stems,
+                    "timeline": str(project_dir / "audio" / "timeline.json"),
+                    "total_duration": timeline["total_duration"],
+                    "chapter_wavs": chapter_wavs,
+                },
+                indent=2,
+            )
+        )
     return 0
 
 

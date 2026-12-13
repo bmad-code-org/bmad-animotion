@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=1.26"]
+# ///
 """
 Pre-render audio & transcript integrity verifier for bmad-animotion.
 
@@ -13,9 +17,8 @@ Catches audio defects BEFORE rendering a single video frame:
      never jump abruptly in volume.
 
 Example:
-  python3 <SKILL_DIR>/scripts/qa_audio.py \
+  uv run "{skill-root}/scripts/qa_audio.py" \
     --timeline audio/timeline.json \
-    --stems-dir audio/stems \
     --chapters-dir audio/chapters
 """
 from __future__ import annotations
@@ -23,16 +26,14 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
-import math
 import pathlib
 import re
+import sys
 import wave
 
-from _env import ensure_venv_python
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-
-import numpy as np
+import numpy as np  # noqa: E402
 
 
 def read_wav_mono(path: pathlib.Path) -> tuple[np.ndarray, int]:
@@ -60,7 +61,6 @@ def active_rms_db(samples: np.ndarray, sr: int, frame_ms: float = 50.0, top_pct:
     frames = samples[: n * hop].reshape(n, hop)
     rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
     db = 20.0 * np.log10(rms)
-    # Keep frames above -50 dBFS to focus on active audio
     active = db[db > -50.0]
     if len(active) == 0:
         return -90.0
@@ -74,12 +74,16 @@ def norm_words(text: str) -> list[str]:
 
 def check_transcript(timeline: dict, min_ratio: float) -> dict:
     issues: list[dict] = []
+    missing_words: list[str] = []
     checked = 0
     for ch in timeline.get("chapters", []):
         for cue in ch.get("cues", []):
             expected = cue.get("text") or cue.get("script_text") or ""
+            if not expected:
+                continue
             words = cue.get("words") or []
-            if not expected or not words:
+            if not words:
+                missing_words.append(str(cue.get("id") or cue.get("stem") or "unknown"))
                 continue
             checked += 1
             heard = " ".join(w.get("word", "").strip() for w in words).strip()
@@ -98,23 +102,31 @@ def check_transcript(timeline: dict, min_ratio: float) -> dict:
                         "heard_head": " ".join(hw[:8]),
                     }
                 )
-    return {"checked_cues": checked, "flagged": issues, "ok": len(issues) == 0}
+    ok = (checked > 0) and (len(missing_words) == 0) and (len(issues) == 0)
+    return {
+        "checked_cues": checked,
+        "missing_words": missing_words,
+        "flagged": issues,
+        "ok": ok,
+    }
 
 
 def check_chapter_mixes(timeline: dict, chapters_dir: pathlib.Path, min_snr_db: float, max_spread_db: float) -> dict:
     results = []
     speech_levels = []
     snr_failures = []
-    for ch in timeline.get("chapters", []):
+    missing_chapters: list[str] = []
+    chapters = timeline.get("chapters", [])
+
+    for ch in chapters:
         cid = ch.get("id") or f"ch{int(ch.get('num', 0)):02d}"
-        # Find matching chapter wav (e.g., ch01_snowfall.wav or ch01.wav)
         cands = list(chapters_dir.glob(f"{cid}*.wav"))
         if not cands:
+            missing_chapters.append(cid)
             continue
         wav_path = sorted(cands)[0]
         samples, sr = read_wav_mono(wav_path)
 
-        # Build speech-active mask from cue windows
         mask = np.zeros(len(samples), dtype=bool)
         for cue in ch.get("cues", []):
             s0 = int(max(0, float(cue.get("local_start", 0)) * sr))
@@ -141,32 +153,48 @@ def check_chapter_mixes(timeline: dict, chapters_dir: pathlib.Path, min_snr_db: 
             snr_failures.append(entry)
 
     spread = round(max(speech_levels) - min(speech_levels), 2) if len(speech_levels) >= 2 else 0.0
+    ok = (
+        bool(results)
+        and (len(missing_chapters) == 0)
+        and (spread <= max_spread_db)
+        and (len(snr_failures) == 0)
+    )
     return {
         "chapters": results,
+        "missing_chapters": missing_chapters,
         "speech_spread_db": spread,
         "spread_ok": spread <= max_spread_db,
         "snr_failures": snr_failures,
         "snr_ok": len(snr_failures) == 0,
-        "ok": (spread <= max_spread_db) and (len(snr_failures) == 0),
+        "ok": ok,
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Pre-render audio transcript, SNR, and chapter-loudness QA.")
     ap.add_argument("--timeline", required=True, help="Path to audio/timeline.json.")
     ap.add_argument("--chapters-dir", help="Optional directory containing per-chapter WAV mixes.")
     ap.add_argument("--min-transcript-sim", type=float, default=0.86, help="Minimum expected-vs-heard similarity (default 0.86).")
     ap.add_argument("--min-snr-db", type=float, default=12.0, help="Minimum speech-over-music headroom in dB (default 12.0).")
     ap.add_argument("--max-spread-db", type=float, default=2.5, help="Max speech RMS spread across chapters in dB (default 2.5).")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    tl = json.loads(pathlib.Path(args.timeline).read_text())
+    tl_path = pathlib.Path(args.timeline)
+    if not tl_path.is_file():
+        raise SystemExit(f"Timeline JSON not found: {tl_path}")
+    tl = json.loads(tl_path.read_text(encoding="utf-8"))
     report: dict = {"transcript": check_transcript(tl, args.min_transcript_sim)}
     ok = report["transcript"]["ok"]
 
     if args.chapters_dir:
         cdir = pathlib.Path(args.chapters_dir)
-        if cdir.exists():
+        if not cdir.is_dir():
+            report["chapter_mix"] = {
+                "ok": False,
+                "error": f"chapters directory does not exist: {cdir}",
+            }
+            ok = False
+        else:
             report["chapter_mix"] = check_chapter_mixes(tl, cdir, args.min_snr_db, args.max_spread_db)
             ok = ok and report["chapter_mix"]["ok"]
 

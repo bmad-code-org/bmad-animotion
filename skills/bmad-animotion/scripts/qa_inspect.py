@@ -1,50 +1,45 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9"]
+# ///
 """
-Direct-from-MP4 ruthless QA verifier for bmad-animotion renders.
+Two-stage visual & technical QA verifier for bmad-animotion renders and pre-render snapshots.
 
-Performs automated checks + builds LARGE visual inspection sheets directly from
-the rendered MP4 (never tiny postage-stamp thumbnails):
-  1. Exact A/V sync & stream geometry via ffprobe (drift <= 0.05s).
-  2. Broadcast loudness check via ffmpeg loudnorm (-15..-13 LUFS, <= -1.0 dBTP).
-  3. Dual motion-freeze / dead-hold detector:
-     - Raw pixel freeze scan (catches stuck renders).
-     - Blurred low-pass dead-hold scan (film grain, dust, snow, and micro-pan
-       can no longer hide 15-30s unchanged visual holds).
-  4. Large-scale visual inspection sheets (960x540 max 2-up wide frames + true
-     1:1 native-resolution tight crop sheets grouped by target via --manifest
-     or --timestamps / --crops) for active defect-hunting via read_file.
+Supports two input modes:
+  1. Gate B (`--mp4`): direct-from-MP4 A/V sync (`<= 0.05s`), broadcast loudness
+     (`target_lufs +/- 1.0 LUFS`, `<= max_true_peak dBTP`), raw freeze + blurred dead-hold scans,
+     plus 960x540 wide plates and standalone 2x zoomed tight crops (`--save-singles --upscale 2`).
+  2. Gate A (`--frames-dir`): runs the exact same `--manifest --save-singles --upscale 2`
+     standalone tight-crop extractor on pre-render `hyperframes snapshot` PNG/JPG directories
+     (matching crop item `frame` filename or `ts` timestamp naming).
 
 Examples:
-  # Single-crop quick pass:
-  python3 <SKILL_DIR>/scripts/qa_inspect.py \
-    --mp4 renders/episode.mp4 \
-    --timestamps 2.1,5.1,6.74,8.05 \
-    --out-sheet qa/mp4_sheet.jpg \
-    --crops 740,260,360,360 \
-    --out-crops qa/mp4_crops_1to1.jpg
+  # Gate B (rendered MP4):
+  uv run "{skill-root}/scripts/qa_inspect.py" \
+    --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit \
+    --save-singles --upscale 2
 
-  # Full multi-target 1:1 manifest pass:
-  python3 <SKILL_DIR>/scripts/qa_inspect.py \
-    --mp4 renders/episode.mp4 \
-    --manifest qa/qa_targets.json \
-    --out-dir qa/mp4_audit
+  # Gate A (pre-render snapshot directory):
+  uv run "{skill-root}/scripts/qa_inspect.py" \
+    --frames-dir qa/snapshots --manifest qa/qa_targets.json --out-dir qa/snap_audit \
+    --save-singles --upscale 2
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
+from collections.abc import Callable
 
-from _env import ensure_venv_python
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-
-import cv2
-import numpy as np
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 
 def probe_mp4(mp4: pathlib.Path) -> dict:
@@ -79,14 +74,19 @@ def probe_mp4(mp4: pathlib.Path) -> dict:
     }
 
 
-def measure_loudness(mp4: pathlib.Path) -> dict:
+def measure_loudness(
+    mp4: pathlib.Path,
+    target_lufs: float = -14.0,
+    lufs_tolerance: float = 1.0,
+    max_true_peak: float = -1.0,
+) -> dict:
     cmd = [
         "ffmpeg",
         "-hide_banner",
         "-i",
         str(mp4),
         "-af",
-        "loudnorm=I=-14:TP=-1.0:LRA=11:print_format=json",
+        f"loudnorm=I={target_lufs}:TP={max_true_peak}:LRA=11:print_format=json",
         "-f",
         "null",
         "-",
@@ -100,8 +100,11 @@ def measure_loudness(mp4: pathlib.Path) -> dict:
     tp = float(parsed["input_tp"])
     return {
         "lufs": round(lufs, 2),
+        "target_lufs": target_lufs,
+        "lufs_tolerance": lufs_tolerance,
         "true_peak_dbtp": round(tp, 2),
-        "ok": (-15.0 <= lufs <= -13.0) and (tp <= -1.0),
+        "max_true_peak_dbtp": max_true_peak,
+        "ok": (abs(lufs - target_lufs) <= lufs_tolerance) and (tp <= max_true_peak),
     }
 
 
@@ -138,7 +141,6 @@ def scan_motion_and_holds(
 
         for idx, f in enumerate(files):
             img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE).astype(np.float32)
-            # Heavy blur suppresses film grain, falling snow, dust, and tiny mouth swaps
             blurred = cv2.GaussianBlur(cv2.resize(img, (160, 90), interpolation=cv2.INTER_AREA), (11, 11), 0)
             t = idx / sample_fps
 
@@ -241,7 +243,6 @@ def build_contact_sheet(
         for i, ts in enumerate(timestamps):
             frame = extract_frame_at(mp4, ts, pathlib.Path(td) / f"t_{i}.png")
             if out_sheet:
-                # Large 960x540 (2-up) instead of postage stamps so gaze, facing, and alignment stay readable
                 large = cv2.resize(frame, (960, 540), interpolation=cv2.INTER_AREA)
                 tiles.append(stamp_header(large, f"t={ts:.2f}s"))
             if crop_box and out_crops:
@@ -255,6 +256,97 @@ def build_contact_sheet(
         save_grid(crops, out_crops, cols=min(3, len(crops)))
 
 
+def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Path:
+    if item.get("frame"):
+        cand = frames_dir / str(item["frame"])
+        if cand.is_file():
+            return cand
+        raise FileNotFoundError(f"Snapshot frame not found: {cand}")
+    ts = float(item["ts"])
+    patterns = (
+        f"t_{ts:.3f}.png",
+        f"t_{ts:.2f}.png",
+        f"t_{ts:.3f}.jpg",
+        f"t_{ts:.2f}.jpg",
+        f"{ts:.3f}s.png",
+        f"{ts:.2f}s.png",
+    )
+    for pat in patterns:
+        cand = frames_dir / pat
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(
+        f"No snapshot frame matching ts={ts} in {frames_dir} (set explicit 'frame' key or name files `t_<ts:.2f>.png`)"
+    )
+
+
+def _run_manifest_with_loader(
+    spec: dict,
+    load_frame: Callable[[dict], np.ndarray],
+    out_dir: pathlib.Path,
+    *,
+    save_singles: bool = False,
+    upscale: float = 1.0,
+) -> list[str]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: list[str] = []
+
+    wide_items = spec.get("wide_samples", [])
+    if wide_items:
+        chunk = 6
+        for part_idx in range(0, len(wide_items), chunk):
+            batch = wide_items[part_idx : part_idx + chunk]
+            tiles = []
+            for item in batch:
+                fr = load_frame(item)
+                lg = cv2.resize(fr, (960, 540), interpolation=cv2.INTER_AREA)
+                ts_lbl = f"t={item['ts']:.2f}s" if "ts" in item else str(item.get("frame", ""))
+                tiles.append(stamp_header(lg, f"{item.get('label', '')} | {ts_lbl}"))
+            dst = out_dir / f"wide_part{part_idx // chunk + 1:02d}.jpg"
+            save_grid(tiles, dst, cols=min(2, len(tiles)))
+            written.append(str(dst))
+
+    grouped: dict[str, list[np.ndarray]] = {}
+    singles_dir = out_dir / "singles"
+    if save_singles:
+        singles_dir.mkdir(parents=True, exist_ok=True)
+
+    for idx, item in enumerate(spec.get("crops", [])):
+        grp = item.get("group", "crops")
+        fr = load_frame(item)
+        x, y, w, h = [int(v) for v in item["box"]]
+        sub = fr[max(0, y) : min(fr.shape[0], y + h), max(0, x) : min(fr.shape[1], x + w)].copy()
+        if sub.size == 0:
+            raise ValueError(f"Empty crop box {item['box']} for '{item.get('label', idx)}' on frame {fr.shape[1]}x{fr.shape[0]}")
+        if upscale > 1.01:
+            sub_up = cv2.resize(
+                sub,
+                (int(round(sub.shape[1] * upscale)), int(round(sub.shape[0] * upscale))),
+                interpolation=cv2.INTER_CUBIC,
+            )
+        else:
+            sub_up = sub
+        ts_lbl = f"{item['ts']:.2f}s" if "ts" in item else str(item.get("frame", ""))
+        labeled = stamp_header(sub_up, f"{upscale:.0f}x {item.get('label', '')} ({ts_lbl})", (0, 255, 180))
+        if save_singles:
+            safe_lbl = re.sub(r"[^a-z0-9]+", "_", f"{grp}_{idx:02d}_{item.get('label', 'crop')}".lower()).strip("_")
+            sp = singles_dir / f"{safe_lbl}.jpg"
+            cv2.imwrite(str(sp), labeled, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+            written.append(str(sp))
+        grouped.setdefault(grp, []).append(stamp_header(sub, f"1:1 {item.get('label', '')} ({ts_lbl})", (0, 255, 180)))
+
+    for grp, tiles in grouped.items():
+        chunk = 4
+        for part_idx in range(0, len(tiles), chunk):
+            batch = tiles[part_idx : part_idx + chunk]
+            suffix = f"_p{part_idx // chunk + 1:02d}" if len(tiles) > chunk else ""
+            dst = out_dir / f"{grp}_1to1{suffix}.jpg"
+            save_grid(batch, dst, cols=min(2, len(batch)))
+            written.append(str(dst))
+
+    return written
+
+
 def run_manifest_audit(
     mp4: pathlib.Path,
     manifest_path: pathlib.Path,
@@ -262,97 +354,93 @@ def run_manifest_audit(
     save_singles: bool = False,
     upscale: float = 1.0,
 ) -> list[str]:
-    spec = json.loads(manifest_path.read_text())
-    out_dir.mkdir(parents=True, exist_ok=True)
-    written: list[str] = []
+    spec = json.loads(manifest_path.read_text(encoding="utf-8"))
     frame_cache: dict[float, np.ndarray] = {}
-
     with tempfile.TemporaryDirectory() as td:
-        def get_frame(ts: float) -> np.ndarray:
-            key = round(float(ts), 3)
+        def load_mp4_frame(item: dict) -> np.ndarray:
+            key = round(float(item["ts"]), 3)
             if key not in frame_cache:
                 frame_cache[key] = extract_frame_at(mp4, key, pathlib.Path(td) / f"f_{len(frame_cache)}.png")
             return frame_cache[key]
 
-        # 1. Large 960x540 (2-up, max 6 per sheet) wide samples for blocking, gaze & staging checks
-        wide_items = spec.get("wide_samples", [])
-        if wide_items:
-            chunk = 6
-            for part_idx in range(0, len(wide_items), chunk):
-                batch = wide_items[part_idx : part_idx + chunk]
-                tiles = []
-                for item in batch:
-                    fr = get_frame(item["ts"])
-                    lg = cv2.resize(fr, (960, 540), interpolation=cv2.INTER_AREA)
-                    tiles.append(stamp_header(lg, f"{item.get('label', '')} | t={item['ts']:.2f}s"))
-                dst = out_dir / f"wide_part{part_idx // chunk + 1:02d}.jpg"
-                save_grid(tiles, dst, cols=min(2, len(tiles)))
-                written.append(str(dst))
-
-        # 2. True 1:1 (or upscaled) tight crops: save BOTH grouped overview AND individual single-target images
-        #    so vision inspection NEVER suffers downsampling inside crowded multi-row mosaics!
-        grouped: dict[str, list[np.ndarray]] = {}
-        singles_dir = out_dir / "singles"
-        if save_singles:
-            singles_dir.mkdir(parents=True, exist_ok=True)
-
-        for idx, item in enumerate(spec.get("crops", [])):
-            grp = item.get("group", "crops")
-            fr = get_frame(item["ts"])
-            x, y, w, h = [int(v) for v in item["box"]]
-            sub = fr[max(0, y) : min(fr.shape[0], y + h), max(0, x) : min(fr.shape[1], x + w)].copy()
-            if upscale > 1.01:
-                sub_up = cv2.resize(
-                    sub,
-                    (int(round(sub.shape[1] * upscale)), int(round(sub.shape[0] * upscale))),
-                    interpolation=cv2.INTER_CUBIC,
-                )
-            else:
-                sub_up = sub
-            labeled = stamp_header(sub_up, f"{upscale:.0f}x {item.get('label', '')} ({item['ts']:.2f}s)", (0, 255, 180))
-            if save_singles:
-                safe_lbl = re.sub(r"[^a-z0-9]+", "_", f"{grp}_{idx:02d}_{item.get('label', 'crop')}".lower()).strip("_")
-                sp = singles_dir / f"{safe_lbl}.jpg"
-                cv2.imwrite(str(sp), labeled, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
-                written.append(str(sp))
-            grouped.setdefault(grp, []).append(stamp_header(sub, f"1:1 {item.get('label', '')} ({item['ts']:.2f}s)", (0, 255, 180)))
-
-        for grp, tiles in grouped.items():
-            chunk = 4
-            for part_idx in range(0, len(tiles), chunk):
-                batch = tiles[part_idx : part_idx + chunk]
-                suffix = f"_p{part_idx // chunk + 1:02d}" if len(tiles) > chunk else ""
-                dst = out_dir / f"{grp}_1to1{suffix}.jpg"
-                save_grid(batch, dst, cols=min(2, len(batch)))
-                written.append(str(dst))
-
-    return written
+        return _run_manifest_with_loader(spec, load_mp4_frame, out_dir, save_singles=save_singles, upscale=upscale)
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Direct-from-MP4 sync, loudness, motion, and large 1:1 visual QA.")
-    ap.add_argument("--mp4", required=True, help="Rendered MP4 path.")
-    ap.add_argument("--timestamps", help="Comma-separated timestamps (seconds) for visual QA sheet.")
+def run_frames_dir_audit(
+    frames_dir: pathlib.Path,
+    manifest_path: pathlib.Path,
+    out_dir: pathlib.Path,
+    save_singles: bool = False,
+    upscale: float = 1.0,
+) -> list[str]:
+    spec = json.loads(manifest_path.read_text(encoding="utf-8"))
+    cache: dict[pathlib.Path, np.ndarray] = {}
+
+    def load_snapshot(item: dict) -> np.ndarray:
+        fp = _resolve_snapshot_frame(frames_dir, item)
+        if fp not in cache:
+            img = cv2.imread(str(fp), cv2.IMREAD_COLOR)
+            if img is None:
+                raise RuntimeError(f"Failed to read snapshot image: {fp}")
+            cache[fp] = img
+        return cache[fp]
+
+    return _run_manifest_with_loader(spec, load_snapshot, out_dir, save_singles=save_singles, upscale=upscale)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Gate A snapshot cropper & Gate B direct-from-MP4 sync, loudness, motion, and visual QA.")
+    ap.add_argument("--mp4", help="Rendered MP4 path (Gate B).")
+    ap.add_argument("--frames-dir", help="Pre-render snapshot PNG/JPG directory (Gate A; requires --manifest).")
+    ap.add_argument("--timestamps", help="Comma-separated timestamps (seconds) for visual QA sheet (--mp4 mode).")
     ap.add_argument("--out-sheet", help="Output large 960x540 (2-up) contact sheet JPG.")
     ap.add_argument("--crops", help="1:1 native-resolution crop box x,y,w,h extracted at each timestamp.")
     ap.add_argument("--out-crops", help="Output 1:1 tight-crop sheet JPG.")
     ap.add_argument("--manifest", help="JSON manifest with wide_samples and grouped 1:1 crop boxes.")
     ap.add_argument("--out-dir", help="Output directory for --manifest visual sheets.")
-    ap.add_argument("--save-singles", action="store_true", help="Also write each tight crop as its own standalone image (prevents mosaic downsampling).")
+    ap.add_argument("--save-singles", action="store_true", help="Write each tight crop as its own standalone image (prevents mosaic downsampling).")
     ap.add_argument("--upscale", type=float, default=1.0, help="Upscale factor for standalone single crops (e.g. 2.0 for 200%% face/joint inspection).")
+    ap.add_argument("--target-lufs", type=float, default=-14.0, help="Expected integrated loudness target in LUFS (default -14.0).")
+    ap.add_argument("--lufs-tolerance", type=float, default=1.0, help="Allowed +/- LUFS tolerance around --target-lufs (default 1.0).")
+    ap.add_argument("--max-true-peak", type=float, default=-1.0, help="Maximum allowed true peak in dBTP (default -1.0).")
     ap.add_argument("--max-static-sec", type=float, default=3.5, help="Flag raw frozen segments >= this duration (default 3.5s).")
     ap.add_argument("--max-dead-hold-sec", type=float, default=14.0, help="Warn on visually unchanged holds >= this duration (default 14.0s).")
     ap.add_argument("--skip-motion", action="store_true", help="Skip frozen-segment scan.")
     ap.add_argument("--skip-loudness", action="store_true", help="Skip loudness check.")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    if bool(args.mp4) == bool(args.frames_dir):
+        raise SystemExit("Provide exactly one of --mp4 (Gate B) or --frames-dir (Gate A).")
+
+    if args.frames_dir:
+        fdir = pathlib.Path(args.frames_dir)
+        if not fdir.is_dir():
+            raise SystemExit(f"Frames directory not found: {fdir}")
+        if not args.manifest:
+            raise SystemExit("--manifest is required with --frames-dir.")
+        out_dir = pathlib.Path(args.out_dir or "qa/snap_audit")
+        written = run_frames_dir_audit(
+            fdir,
+            pathlib.Path(args.manifest),
+            out_dir,
+            save_singles=args.save_singles,
+            upscale=args.upscale,
+        )
+        print(json.dumps({"mode": "frames-dir", "frames_dir": str(fdir), "manifest_sheets": written, "all_ok": True}, indent=2))
+        return 0
 
     mp4 = pathlib.Path(args.mp4)
     if not mp4.exists():
         raise SystemExit(f"MP4 not found: {mp4}")
 
-    report: dict = {"mp4": str(mp4), "probe": probe_mp4(mp4)}
+    report: dict = {"mode": "mp4", "mp4": str(mp4), "probe": probe_mp4(mp4)}
     if not args.skip_loudness:
-        report["loudness"] = measure_loudness(mp4)
+        report["loudness"] = measure_loudness(
+            mp4,
+            target_lufs=args.target_lufs,
+            lufs_tolerance=args.lufs_tolerance,
+            max_true_peak=args.max_true_peak,
+        )
     if not args.skip_motion:
         report["motion"] = scan_motion_and_holds(
             mp4,

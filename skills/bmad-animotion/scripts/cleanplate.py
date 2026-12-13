@@ -1,40 +1,42 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9", "pillow>=10.0", "torch>=2.2"]
+# ///
 """
 Local set & prop clean-plater (direct TorchScript LaMa AI inpainting with grain-matched OpenCV fallback).
 
 Erases frozen baked elements (flames, reels, dials, doors, props, or unwanted background items)
 behind animated set/prop slots so live moving layers never double-image over static originals.
 
-Zero fragile Pillow/NumPy version pins: loads `big-lama.pt` directly via PyTorch `torch.jit.load`
-from `<hf_cache>/lama/big-lama.pt` (installed by `doctor.py --install --pack cleanplate`).
+Loads `big-lama.pt` (Apache 2.0) directly via `torch.jit.load` from `<hf_cache>/lama/big-lama.pt`
+(installed by `doctor.py --install --pack cleanplate`), or uses deterministic OpenCV inpainting
+when LaMa weights are not installed.
 
 Examples:
-  # Clean-plate rectangular boxes:
-  python3 <SKILL_DIR>/scripts/cleanplate.py \
+  uv run "{skill-root}/scripts/cleanplate.py" \
     --input assets/sets/room_bg.png --output assets/sets/room_bg_clean.png \
     --boxes "248,636,122,146"
-
-  # Clean-plate circular hubs/reels with an upper-bound clip so body below stays untouched:
-  python3 <SKILL_DIR>/scripts/cleanplate.py \
-    --input assets/sets/loft_bg.png --output assets/sets/loft_bg_clean.png \
-    --circles "342,434,68;500,424,66" --max-y 486
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import sys
 
-from _env import ensure_venv_python, resolve_hf_cache
+sys.dont_write_bytecode = True
 
-ensure_venv_python()
-os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
+_SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
-import cv2
-import numpy as np
-import torch
-from PIL import Image
+from _env import ensure_venv_python, resolve_hf_cache  # noqa: E402
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 
 def find_lama_weights() -> pathlib.Path | None:
@@ -59,7 +61,10 @@ def build_mask(
 ) -> np.ndarray:
     mask = np.zeros((h, w), dtype=np.uint8)
     if mask_path:
-        m = Image.open(mask_path).convert("L").resize((w, h), Image.Resampling.NEAREST)
+        mp = pathlib.Path(mask_path)
+        if not mp.is_file():
+            raise SystemExit(f"Mask image not found: {mp}")
+        m = Image.open(mp).convert("L").resize((w, h), Image.Resampling.NEAREST)
         mask = np.maximum(mask, (np.asarray(m) > 127).astype(np.uint8) * 255)
     if boxes:
         for item in boxes.split(";"):
@@ -96,23 +101,25 @@ def _pad_mod8(arr: np.ndarray) -> tuple[np.ndarray, int, int]:
     return padded, h, w
 
 
-@torch.no_grad()
 def inpaint_lama(img_rgb: Image.Image, mask_u8: np.ndarray, weights_path: pathlib.Path, device: str) -> Image.Image:
+    import torch
+
     # LaMa TorchScript uses 2D FFT convolutions (unsupported on MPS -> fast on CUDA or CPU)
     run_dev = "cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu"
-    model = torch.jit.load(str(weights_path), map_location=run_dev)
-    model.eval()
+    with torch.no_grad():
+        model = torch.jit.load(str(weights_path), map_location=run_dev)
+        model.eval()
 
-    img_arr = np.asarray(img_rgb, dtype=np.float32) / 255.0
-    m_bin = (mask_u8 > 127).astype(np.float32)
+        img_arr = np.asarray(img_rgb, dtype=np.float32) / 255.0
+        m_bin = (mask_u8 > 127).astype(np.float32)
 
-    img_pad, orig_h, orig_w = _pad_mod8(img_arr)
-    m_pad, _, _ = _pad_mod8(m_bin)
+        img_pad, orig_h, orig_w = _pad_mod8(img_arr)
+        m_pad, _, _ = _pad_mod8(m_bin)
 
-    img_t = torch.from_numpy(img_pad).permute(2, 0, 1).unsqueeze(0).to(run_dev)
-    mask_t = torch.from_numpy(m_pad).unsqueeze(0).unsqueeze(0).to(run_dev)
+        img_t = torch.from_numpy(img_pad).permute(2, 0, 1).unsqueeze(0).to(run_dev)
+        mask_t = torch.from_numpy(m_pad).unsqueeze(0).unsqueeze(0).to(run_dev)
 
-    out = model(img_t, mask_t)[0].permute(1, 2, 0).detach().cpu().numpy()
+        out = model(img_t, mask_t)[0].permute(1, 2, 0).detach().cpu().numpy()
     out = out[:orig_h, :orig_w]
     if out.max() <= 1.5:
         out = out * 255.0
@@ -129,7 +136,7 @@ def inpaint_opencv(img_rgb: Image.Image, mask_u8: np.ndarray, radius: int = 9) -
     return Image.fromarray(cv2.cvtColor(blended.astype(np.uint8), cv2.COLOR_BGR2RGB), mode="RGB")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Clean-plate static regions behind animated set or prop slots.")
     ap.add_argument("--input", required=True, help="Source image path.")
     ap.add_argument("--output", required=True, help="Clean-plated output PNG path.")
@@ -141,10 +148,14 @@ def main() -> int:
     ap.add_argument("--feather", type=int, default=5, help="Edge feather blend radius in pixels (default 5).")
     ap.add_argument("--backend", default="auto", choices=["auto", "lama", "opencv"])
     ap.add_argument("--device", default="auto", choices=["auto", "mps", "cuda", "cpu"])
-    args = ap.parse_args()
+    ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
+    args = ap.parse_args(argv)
 
     if not (args.mask or args.boxes or args.circles):
         raise SystemExit("Provide at least one of --mask, --boxes, or --circles.")
+
+    ensure_venv_python()
+    os.environ.setdefault("HF_HOME", str(resolve_hf_cache()))
 
     src = Image.open(args.input).convert("RGB")
     mask = build_mask(src.height, src.width, args.mask, args.boxes, args.circles, args.dilate, args.max_y)
@@ -152,17 +163,16 @@ def main() -> int:
         raise SystemExit("Computed mask is empty; check --boxes / --circles / --mask coordinates.")
 
     lama_weights = find_lama_weights()
-    used_backend = args.backend
     if args.backend == "lama" or (args.backend == "auto" and lama_weights is not None):
         if lama_weights is None:
-            raise FileNotFoundError("LaMa weights (`big-lama.pt`) not found. Run doctor.py --install --pack cleanplate")
+            raise SystemExit("LaMa weights (`big-lama.pt`) not found. Run doctor.py --install --pack cleanplate")
         inpainted = inpaint_lama(src, mask, lama_weights, args.device)
         used_backend = "lama"
     else:
         inpainted = inpaint_opencv(src, mask)
         used_backend = "opencv"
 
-    # Feather composite back onto exact original pixels so unmasked regions are 100% bit-identical!
+    # Feather composite back onto exact original pixels so unmasked regions stay bit-identical.
     if args.feather > 0:
         k = args.feather * 2 + 1
         alpha = cv2.GaussianBlur(mask.astype(np.float32) / 255.0, (k, k), args.feather * 0.45)[:, :, None]
@@ -176,7 +186,22 @@ def main() -> int:
     out_path = pathlib.Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(comp, mode="RGB").save(out_path)
-    print(f"Wrote {out_path} ({src.width}x{src.height}) via {used_backend}")
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "output": str(out_path),
+                    "width": src.width,
+                    "height": src.height,
+                    "backend": used_backend,
+                    "masked_pixels": int((mask > 127).sum()),
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"Wrote {out_path} ({src.width}x{src.height}) via {used_backend}")
     return 0
 
 

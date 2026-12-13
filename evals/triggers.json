@@ -1,0 +1,82 @@
+[
+  {
+    "query": "Talk to Annie about an animated short I want to make",
+    "should_trigger": true
+  },
+  {
+    "query": "Open animotion — I want to brainstorm ideas for a 2D animated explainer video",
+    "should_trigger": true
+  },
+  {
+    "query": "Help me plan out a handcrafted cutout or stop-motion style animation from scratch",
+    "should_trigger": true
+  },
+  {
+    "query": "Let's create a 2.5D illustrated animated video with layered depth and warm lighting",
+    "should_trigger": true
+  },
+  {
+    "query": "I have a 2D animation project in progress and want to update scene 2 pacing and tweak a character's poses",
+    "should_trigger": true
+  },
+  {
+    "query": "Can you help me test and validate how my animated character moves and make sure the joints don't detach?",
+    "should_trigger": true
+  },
+  {
+    "query": "Run QA on our latest 2D animation render to check lip-sync, audio levels, and visual glitches",
+    "should_trigger": true
+  },
+  {
+    "query": "Help me swap in our final recorded voiceover on this 2D animation without redoing all the timing",
+    "should_trigger": true
+  },
+  {
+    "query": "I want to ideate on visual styles and story beats for a short miniature stop-motion animation",
+    "should_trigger": true
+  },
+  {
+    "query": "Validate the functionality of our animated chapters and make sure everything exports cleanly",
+    "should_trigger": true
+  },
+  {
+    "query": "Write a character backstory and world almanac for my fantasy novel with Clio",
+    "should_trigger": false
+  },
+  {
+    "query": "Draft a 10-minute conference keynote talk script and visual slide deck in my voice",
+    "should_trigger": false
+  },
+  {
+    "query": "Run visual QA on our React dashboard UI to check spacing, typography, and contrast",
+    "should_trigger": false
+  },
+  {
+    "query": "Edit my live-action YouTube footage and apply a color grade in DaVinci Resolve",
+    "should_trigger": false
+  },
+  {
+    "query": "Create a 3D rigged character and walk cycle in Blender with armature bones",
+    "should_trigger": false
+  },
+  {
+    "query": "Export 2D sprite sheets and animation state machines for a Godot platformer game",
+    "should_trigger": false
+  },
+  {
+    "query": "Generate a 10-second AI video clip of a cat surfing using Sora or Veo",
+    "should_trigger": false
+  },
+  {
+    "query": "Animate a smooth CSS keyframe hover transition on our landing page pricing cards",
+    "should_trigger": false
+  },
+  {
+    "query": "Master and denoise my 45-minute interview podcast episode to -16 LUFS",
+    "should_trigger": false
+  },
+  {
+    "query": "Build a new BMad skill with Smithy and package it into a bmod module",
+    "should_trigger": false
+  }
+]
