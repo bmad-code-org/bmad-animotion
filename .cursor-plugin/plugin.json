@@ -1,0 +1,26 @@
+{
+  "name": "bmad-animotion",
+  "version": "1.0.0",
+  "description": "Direct and produce 2.5D animated cutout, miniature, stop-motion, or illustrated 2D films in HyperFrames with local matting, depth parallax, dynamic normal-map lighting, 3D particles, modular rigging, interactive preview, and visual QA.",
+  "author": {
+    "name": "Brian (BMad) Madison"
+  },
+  "homepage": "https://github.com/bmad-code-org/bmad-animotion",
+  "repository": "https://github.com/bmad-code-org/bmad-animotion",
+  "license": "MIT",
+  "keywords": [
+    "bmad",
+    "animation",
+    "2.5d",
+    "stop-motion",
+    "cutout",
+    "hyperframes",
+    "video",
+    "rigging",
+    "webgl",
+    "threejs",
+    "skills"
+  ],
+  "displayName": "BMad Animotion",
+  "skills": "./skills/"
+}
