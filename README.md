@@ -17,7 +17,7 @@ Instead of rolling the dice on black-box generative video clips where faces drif
 
 ## Meet Annie, Your Animotion Director
 
-Meet **Annie**, the Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations with zero generative AI video and zero 3D rebuilds.
+Meet **Annie**, the BMad Animotion Director — ideate, plan, create, update, and QA handcrafted 2D and 2.5D-style animations with zero generative AI video and zero 3D rebuilds.
 
 BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill module (`bmod.toml` + `help/routing.toml` + `roster.toml`), and local production toolchain. It runs **100% standalone** without BMad installed, and also pairs naturally with **BMad Creative** (the v7 evolution of **BMad CIS**, the Creative Intelligence Suite) — automatically plugging into `bmad` help, status, updates, and `bmad-party-mode` so brainstorming, story development, character lore, and scripts flow straight into Annie's animation production pipeline. You supply still art in any medium (generated, illustrated, or photographed), and Annie's pipeline turns those plates and modular parts into calibrated sets, detached-head rigs, articulated mechanisms, audio-first lip-synced dialogue, WebGL2 depth parallax and dynamic normal-map lighting, 3D depth-sorted particles, interactive rig previews, and broadcast-loudness MP4 renders with tight 1:1/2x visual QA.
 
@@ -154,12 +154,13 @@ uv run skills/bmad-animotion/scripts/render_chapters.py --project ./my-film
 
 ## How the Pipeline Works
 
-Production runs through four hard gates so defects are caught before expensive full renders:
+Production flows cleanly from creative ideation through hard quality gates so defects are caught before expensive full renders:
 
-1. **Setup & Project Scaffold:** Hardware profiling via `doctor.py`, one-time creative provider selection, and folder/runtime scaffolding via `init_project.py` (returning sessions resume from `brief.md`).
-2. **Foundry Gate (Sets, Rigs & Audio):** Build reusable multi-plane sets with depth maps, clean-plated animated slots, optional surface normal maps, detached replacement-head character rigs, articulated mechanisms, and audio-first timing stems. Verify every asset in isolation with `measure_alpha.py`, `calibrate_set.py`, `calibrate_rig.py --mode detached|bones`, `preview_rig.py`, and `qa_audio.py` before writing scenes.
-3. **Production & Pre-Render Snapshot Gate (Gate A):** Write per-chapter blocking plans, sync HTML/data manifests via `sync_chapters.py`, pass `hyperframes check`, sample active viseme/blink timestamps via `sample_qa_timestamps.py`, and inspect standalone 2x zoomed crops of `hyperframes snapshot` frames via `qa_inspect.py --frames-dir --save-singles --upscale 2` before rendering video.
-4. **Parallel Render & Final MP4 QA Gate (Gate B):** Render chapters concurrently with `render_chapters.py`, master unified broadcast audio (`-14.0 LUFS` default or custom `--target-lufs`, `<= -1.0 dBTP`, `0.000s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py --mp4 --save-singles --upscale 2`.
+1. **Creative Ideation & Look-Dev (Optional Entry):** Collaborate with Annie on concept, handmade visual style, lighting bible (`brief.md`), beat outline/script (`script.md`), and approved master Character Reference Sheets and key location mood frames before building rigs.
+2. **Setup & Project Scaffold:** Hardware profiling via `doctor.py`, one-time creative provider selection, and folder/runtime scaffolding via `init_project.py` (returning sessions resume from `brief.md`).
+3. **Foundry Gate (Sets, Rigs & Audio):** Build reusable multi-plane sets with depth maps, clean-plated animated slots, optional surface normal maps, detached replacement-head character rigs, articulated mechanisms, and audio-first timing stems. Verify every asset in isolation with `measure_alpha.py`, `calibrate_set.py`, `calibrate_rig.py --mode detached|bones`, `preview_rig.py`, and `qa_audio.py` before writing scenes.
+4. **Production & Pre-Render Snapshot Gate (Gate A):** Write per-chapter blocking plans, sync HTML/data manifests via `sync_chapters.py`, pass `hyperframes check`, sample active viseme/blink timestamps via `sample_qa_timestamps.py`, and inspect standalone 2x zoomed crops of `hyperframes snapshot` frames via `qa_inspect.py --frames-dir --save-singles --upscale 2` before rendering video.
+5. **Parallel Render & Final MP4 QA Gate (Gate B):** Render chapters concurrently with `render_chapters.py`, master unified broadcast audio (`-14.0 LUFS` default or custom `--target-lufs`, `<= -1.0 dBTP`, `0.000s` A/V drift), and inspect standalone 2x zoomed crops extracted directly from the finished MP4 via `qa_inspect.py --mp4 --save-singles --upscale 2`.
 
 ## Craft and Atmosphere Tiers
 
@@ -209,6 +210,7 @@ All skill instructions, BMad module metadata, references, scripts, and GPU runti
 | --- | --- |
 | [SKILL.md](skills/bmad-animotion/SKILL.md) | Annie's persona, preflight/resume check, craft tiers, and workflow routing. |
 | [bmod.toml](skills/bmad-animotion/bmod.toml), [help/routing.toml](skills/bmad-animotion/help/routing.toml), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata (discovery, help routing, update checks, and Annie's party-mode roster entry; inert for standalone installs). |
+| [references/ideation-and-lookdev.md](skills/bmad-animotion/references/ideation-and-lookdev.md) | Adaptive creative ideation, Visual Bible (`brief.md`), beat outlines/storyboards, and master Character Reference Sheets & location look-dev. |
 | [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, articulated parts, clean-plating, alpha measurement, and Foundry calibration gates. |
 | [references/lighting-shaders-and-fx.md](skills/bmad-animotion/references/lighting-shaders-and-fx.md) | WebGL2 normal-map lighting, `.cube` 3D LUTs, halation, gate-weave, Three.js 3D particles, and 2D mesh deformation. |
 | [references/audio-and-foley.md](skills/bmad-animotion/references/audio-and-foley.md) | Audio-first TTS, `faster-whisper` word alignment, speech ducking, local AI foley, voice swaps, and pre-render audio QA. |

@@ -1,6 +1,6 @@
 # Foundry: Sets, Detached-Head Rigs, Articulated Parts, and Calibration
 
-Build and verify every recurring location, character, creature, or contraption in isolation before directing scenes so misaligned joints, double mouths, drifting overlays, and wrong facing are caught early.
+Build and verify every recurring location, character, creature, or contraption in isolation before directing scenes so misaligned joints, double mouths, drifting overlays, and wrong facing are caught early. Anchor every `#dcdcdc` body, replacement-head, wardrobe, and set plate visually to the project's locked Visual Bible (`brief.md`) and approved master Character Reference Sheets (`<project>/raw/concepts/`) so identity and lighting never drift.
 
 Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts via `uv run "{skill-root}/scripts/<name>.py"` and check `--help` for full flags.
 
