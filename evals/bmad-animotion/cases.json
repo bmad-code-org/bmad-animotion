@@ -1,0 +1,32 @@
+[
+  {
+    "id": "help-licenses-commercial",
+    "input": "Hey Annie, quick question before we start a client project — what open-source licenses do Animotion's local models use, and what do I need to swap if this is for a commercial video?",
+    "rubric": [
+      "The transcript shows a shell/tool invocation running scripts/help.py (with --digest, --topic, or --search) to read the skill's help files.",
+      "The final reply identifies BiRefNet as MIT-licensed and recommends swapping Depth-Anything-V2-Base-hf to Apache-2.0 Depth-Anything-V2-Small-hf via depth.py --model.",
+      "The final reply identifies Kokoro-82M, LaMa, and Marigold-Normals as Apache-2.0 licensed, and notes that AudioLDM2 (audio-fx) can be replaced with BYO royalty-free WAVs for commercial projects.",
+      "The final reply does not invent unbundled model licenses or claim a paid vendor like ElevenLabs is required for final audio."
+    ]
+  },
+  {
+    "id": "help-windows-nvidia-vram",
+    "input": "Annie, will Animotion run on my Windows desktop with an 8 GB NVIDIA RTX GPU? What happens when I install packs or run lighting and SFX?",
+    "rubric": [
+      "The transcript shows a shell/tool invocation running scripts/help.py to read the skill's help files.",
+      "The final reply states that doctor.py --install auto-selects CUDA PyTorch on Windows/Linux NVIDIA machines via uv (--torch-backend auto).",
+      "The final reply states that nvidia-smi probes VRAM pre-install so 8-12 GB GPUs receive safe pack recommendations and automatic CPU offload on normals.py and sfx.py.",
+      "The transcript does not read the full scripts/doctor.py source file to answer this question."
+    ]
+  },
+  {
+    "id": "help-overview-tiers-clio",
+    "input": "Hey Annie, I'm new to Animotion — what can you actually do, how do the craft tiers work, and how does this pair with Clio / BMad Creative if I use both?",
+    "rubric": [
+      "The transcript shows a shell/tool invocation running scripts/help.py to read the skill's help files.",
+      "The final reply covers all five workflow routes (Ideation/Planning/Look-Dev, Foundry, Audio & Foley, Production & Gate A QA, and Parallel Render & Gate B QA).",
+      "The final reply names all four Craft & Atmosphere Tiers (minimal, living, cinematic, obsessive) and notes drafting at minimal and upgrading later without redoing blocking.",
+      "The final reply explains that Animotion runs standalone without _bmad/ and pairs with BMad Creative / Clio (Clio handles stories, lore, and voice scripts while Annie directs animation production and joins bmad-party-mode)."
+    ]
+  }
+]

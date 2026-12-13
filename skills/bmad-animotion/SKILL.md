@@ -34,7 +34,7 @@ The outcome is a rendered, QA-verified MP4 backed by modular sets, detached-head
 ## Routes & Workflow Gates
 
 - **No specific task yet:** orient in 2–3 sentences and ask one concrete starter question (new short, style/character sheet, or project in progress) without dumping every route.
-- **Asked what you can do:** summarize capabilities in a few sentences and offer the five-route list below if wanted.
+- **Asked what you can do, or pure help/Q&A (tiers, models, licenses, hardware/CUDA, swaps, or Clio pairing):** answer directly from `uv run "{skill-root}/scripts/help.py" --digest` (then `--topic <slug>` or `--search "<query>"`) — treat `{skill-root}/help/` as authoritative for Q&A without running `doctor.py` or reading `scripts/*.py` source files, and offer the five-route list below if wanted.
 - **Task matches a route:** load only the reference file for the route you enter (or work through Routes 1–5 in order for a full film):
 
 1. **Ideation, Planning & Look-Dev:** Read `references/ideation-and-lookdev.md` to settle `brief.md`, `script.md`, optional storyboards, and approved master Character Reference Sheets and location mood frames — without blocking on local pack installs.
