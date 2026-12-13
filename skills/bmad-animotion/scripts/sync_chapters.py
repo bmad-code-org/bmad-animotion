@@ -25,6 +25,12 @@ import sys
 
 sys.dont_write_bytecode = True
 
+_SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _env import SKILL_ROOT  # noqa: E402
+
 CHAPTER_HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -115,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     project_dir = pathlib.Path(args.project).expanduser().resolve()
     tl_path = project_dir / "audio" / "timeline.json"
     if not tl_path.is_file():
-        raise SystemExit(f"Missing {tl_path}; run build_audio.py --stage align first.")
+        raise SystemExit(f'Missing {tl_path}; run `uv run "{SKILL_ROOT}/scripts/build_audio.py" --project . --stage align` first.')
 
     # Ensure offline-deterministic local GSAP bundle in comp/shared/gsap.min.js when node_modules/gsap is installed.
     shared_gsap = project_dir / "comp" / "shared" / "gsap.min.js"

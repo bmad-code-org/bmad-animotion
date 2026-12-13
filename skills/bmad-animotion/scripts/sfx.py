@@ -8,7 +8,7 @@
 Local AI SFX & ambient room-bed generator for `bmad-animotion` using AudioLDM2 (`cvssp/audioldm2`).
 
 Generates 48 kHz stereo PCM16 WAV files into `audio/sfx/` from natural-language prompts
-(requires `--pack audio-fx`; weights are licensed CC-BY-NC-SA-4.0 — see README for commercial BYO/external audio options).
+(requires `--pack audio-fx`; weights are licensed CC-BY-NC-SA-4.0 — see `help/tools-models-and-swaps.md` for commercial BYO/external audio options).
 
 Example:
   uv run "{skill-root}/scripts/sfx.py" \

@@ -157,6 +157,18 @@ def _compose_detached_frame(
     canvas = Image.new("RGBA", (cw, ch), (34, 37, 44, 255))
 
     body_draw = body_img.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if body_needs_flip else body_img.copy()
+    # Match assets/rigs.js XOR parity (`visuallyFlipped = flip_x != body_needs_flip`):
+    # replace unmirror_rect in body space so badges stay right-reading in all 4 flip combinations
+    # and never paint over heads layered in front of the collar.
+    badge = b_spec.get("unmirror_rect")
+    visually_flipped = flip_x != body_needs_flip
+    if badge and visually_flipped:
+        bx, by, bbw, bbh = [int(round(v)) for v in badge]
+        crop_b = body_img.crop((bx, by, bx + bbw, by + bbh))
+        patch = crop_b.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if flip_x else crop_b
+        bx_on_norm = (bw - (bx + bbw)) if body_needs_flip else bx
+        body_draw.paste(patch, (bx_on_norm, by))
+
     head_w = max(1, int(round(hw * hs)))
     head_h = max(1, int(round(hh * hs)))
     head_draw = head_img.resize((head_w, head_h), Image.Resampling.LANCZOS)
@@ -178,15 +190,6 @@ def _compose_detached_frame(
 
     if flip_x:
         canvas = canvas.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        # Re-composite unmirror_rect cleanly so badges stay readable when flipped.
-        badge = b_spec.get("unmirror_rect")
-        if badge:
-            bx, by, bbw, bbh = [int(round(v)) for v in badge]
-            crop_b = body_img.crop((bx, by, bx + bbw, by + bbh))
-            bx_on_norm = (bw - (bx + bbw)) if body_needs_flip else bx
-            fx = cw - (ox + bx_on_norm + bbw)
-            fy = oy + by
-            canvas.alpha_composite(crop_b, (fx, fy))
 
     if show_guides:
         dr = ImageDraw.Draw(canvas)

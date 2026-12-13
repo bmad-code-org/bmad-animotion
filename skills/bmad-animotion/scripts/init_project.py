@@ -28,7 +28,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import SKILL_ROOT, ConfigError, load_config  # noqa: E402
+from _env import SKILL_ROOT  # noqa: E402
 
 GITIGNORE = """# Heavy rendered video, audio stems, and temporary caches stay off git
 raw/
@@ -89,22 +89,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dir", required=True, help="Target project directory.")
     ap.add_argument("--title", default="Untitled Animotion", help="Film title.")
     ap.add_argument("--tier", default="living", choices=["minimal", "living", "cinematic", "obsessive"])
-    ap.add_argument("--fps", type=int, default=None, choices=[24, 30, 60], help="Project FPS (default: saved default_fps or 24).")
+    ap.add_argument("--fps", type=int, default=24, choices=[24, 30, 60], help="Project FPS (default: 24; pass {workflow.default_fps} from customize.toml).")
     ap.add_argument("--target-lufs", type=float, default=-14.0, help="Target integrated loudness in LUFS (default -14.0).")
     ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
     args = ap.parse_args(argv)
 
-    default_fps = 24
-    try:
-        cfg = load_config()
-        saved_fps = (cfg.get("defaults") or {}).get("fps")
-        if saved_fps in (24, 30, 60):
-            default_fps = int(saved_fps)
-    except ConfigError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-
-    fps = args.fps if args.fps is not None else default_fps
+    fps = args.fps
     proj = pathlib.Path(args.dir).expanduser().resolve()
     slug = proj.name
     for sub in [

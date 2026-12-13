@@ -91,6 +91,45 @@ class TestCalibrateRig(unittest.TestCase):
             self.assertEqual(len(rep["singles"]), 4)  # 2 heads x (nat + flip)
             self.assertEqual(len(rep["full_plates"]), 2)
 
+    def test_unmirror_rect_keeps_badge_right_reading_for_all_four_flip_parities(self) -> None:
+        # Build a body with an asymmetric badge: red on left half, blue on right half.
+        body = Image.new("RGBA", (100, 120), (80, 80, 80, 255))
+        for y in range(40, 60):
+            for x in range(20, 30):
+                body.putpixel((x, y), (255, 0, 0, 255))  # red left
+            for x in range(30, 40):
+                body.putpixel((x, y), (0, 0, 255, 255))  # blue right
+        head = Image.new("RGBA", (40, 40), (220, 200, 180, 255))
+        head_spec = {"neck_pivot": [20, 38]}
+
+        for facing in ("right", "left"):
+            b_spec = {
+                "natural_facing": facing,
+                "neck_socket": [50, 25],
+                "head_scale": 1.0,
+                "unmirror_rect": [20, 40, 20, 20],
+            }
+            for flip_x in (False, True):
+                canvas, _ = calibrate_rig._compose_detached_frame(
+                    body, head, b_spec, head_spec, head_behind_collar=False, flip_x=flip_x, show_guides=False
+                )
+                # Locate red and blue pixel centers on the rendered canvas: red must ALWAYS be left of blue.
+                red_xs, blue_xs = [], []
+                px = canvas.load()
+                for y in range(canvas.height):
+                    for x in range(canvas.width):
+                        r, g, b, _ = px[x, y]
+                        if r > 220 and b < 30 and g < 30:
+                            red_xs.append(x)
+                        elif b > 220 and r < 30 and g < 30:
+                            blue_xs.append(x)
+                self.assertTrue(red_xs and blue_xs, f"Badge missing for facing={facing}, flip_x={flip_x}")
+                self.assertLess(
+                    sum(red_xs) / len(red_xs),
+                    sum(blue_xs) / len(blue_xs),
+                    f"Badge mirrored for facing={facing}, flip_x={flip_x}",
+                )
+
     def test_bones_mode_out_stress_fails_when_biped_parts_missing(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_p = pathlib.Path(td)

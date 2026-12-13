@@ -14,7 +14,7 @@ Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts vi
 Run one identical command on macOS Apple Silicon (`mlx-audio` Kokoro-82M) and Linux/Windows/Intel (PyTorch `kokoro` Kokoro-82M):
 
 ```bash
-uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps 24 --json
+uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps {workflow.default_fps} --json
 ```
 
 `scripts/build_audio.py` generates local Kokoro scratch stems, aligns word timestamps via `faster-whisper`, computes 30 Hz `rms30`/`visemes30` (`closed`, `mid`, `wide`, `o`) into `audio/timeline.json`, ducks background music under speech, and runs unified two-pass loudnorm (`I=target_lufs`, `TP=-1.6`, `LRA=11`) before slicing per-chapter WAVs (`audio/chapters/<ch>_mix.wav`) so chapter cuts have `0.0 dB` loudness jumps.

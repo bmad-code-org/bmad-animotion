@@ -72,7 +72,7 @@ class TestQaInspect(unittest.TestCase):
             ch2_dir = frames / "ch02_workshop"
             ch2_dir.mkdir(parents=True)
             img = np.full((1080, 1920, 3), 55, dtype=np.uint8)
-            cv2.imwrite(str(ch2_dir / "t_2.50.png"), img)
+            cv2.imwrite(str(ch2_dir / "at-2.5s.png"), img)
 
             manifest = {
                 "wide_samples": [{"chapter": "ch02_workshop", "label": "ch02_mid", "local_ts": 2.5, "ts": 42.5}],

@@ -6,12 +6,12 @@ Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Run scripts vi
 
 ## Production Preflight & Project Resume
 
-Before building, updating, testing, or rendering assets in a fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json --project <dir>` (pass `--check-updates` when checking upstream releases online):
+Before building, updating, testing, or rendering assets in a fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json --project <dir> --tool-notes-path "{workflow.tool_notes_path}"` (pass `--probe-local-endpoints` when probing localhost ComfyUI/Forge during onboarding, or `--check-updates` when checking upstream releases online):
 
 - If `project_state.exists` is true, read `project_state.brief_frontmatter` and `project_state.active_gate` to resume directly at the active gate instead of re-asking settled tier, FPS, or visual choices.
 - If `ok` is false, install missing required local packs with user approval using the `fix` command reported by `scripts/doctor.py` (optional packs and sizes are listed in `checks`).
 - If `needs_first_run_onboarding` is true, ask once for `missing_providers` (`image`, `voice`, `music`, `sfx`) and optional local packs, then save machine-local hardware/provider config via `uv run "{skill-root}/scripts/doctor.py" --configure`.
-- If `image` is unconfigured and neither a built-in host image tool nor `detected_local_image_endpoints` is present, explicitly offer an image MCP, a local generator (`local-comfyui` / `local-cli`), or `byo-manual` (below).
+- If `image` is unconfigured and neither a built-in host image tool nor `detected_local_image_endpoints` (from `--probe-local-endpoints` / `--configure`) is present, explicitly offer an image MCP, a local generator (`local-comfyui` / `local-cli`), or `byo-manual` (below).
 - If `updates_available` is non-empty, mention available upgrades in one line and ask before updating; after any upgrade or `version_changes`, inspect `--help` or release notes and update `{workflow.tool_notes_path}`.
 
 ## Multi-Plane Living Sets
@@ -43,7 +43,8 @@ Separate speaking characters cleanly at the neck socket rather than pasting smal
 - Generate complete replacement head sheets (`heads/*.png`) on flat `#dcdcdc` gray sized to the chosen Craft Tier, and slice with `uv run "{skill-root}/scripts/segment.py" --grid 3x3 --align-heads` for sub-pixel ECC upper-head locking on a shared `neck_pivot: [x, y]`.
 - When a headless body exposes a hollow forward-facing collar opening, trim the bottom of each head along the jawline and layer the head in front of the collar (`head_behind_collar: false`) so the jaw covers the opening with no visible gap.
 - For optional combinatorial upper/lower face splits (`cinematic` / `obsessive`), split strictly along a real physical boundary (eyewear rim, visor, facial hair, mask line) rather than across bare skin.
-- For non-organic or mechanical subjects, animate native anatomy (articulated jaws, grilles, apertures, indicator lamps, recessed displays) instead of human lips, and keep radial glows circular and unclipped (tight `fillRect` clips create hard rectangular edges around soft glow falloff).
+- For non-organic or mechanical subjects, animate native anatomy (articulated jaws, grilles, apertures, indicator lamps, recessed displays) instead of human lips.
+- Keep radial glows circular and unclipped across all scenes; tight `fillRect` clips create hard rectangular edges around soft glow falloff.
 
 ## Articulated Parts, Secondary Attachments, and Region Swaps
 
@@ -67,7 +68,7 @@ Use only for characters, creatures, or props whose Craft Tier calls for articula
 
 ## Image-Source Agnostic Foundry
 
-Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skill-root}/scripts/doctor.py" --json` (and `{workflow.tool_notes_path}` for saved local endpoints or wrappers):
+Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skill-root}/scripts/doctor.py" --json --probe-local-endpoints` (and `{workflow.tool_notes_path}` for saved local endpoints or wrappers):
 
 - `host-agent`: invoke the host agent's built-in image tool or connected image MCP directly in parallel. If the current host has no image tool, offer to switch to a local generator, an image MCP, or `byo-manual`.
 - `local-comfyui`: submit `#dcdcdc` grid/plate prompts to the configured ComfyUI HTTP endpoint (e.g. `http://127.0.0.1:8188/prompt`) using a reusable project workflow wrapper under `<project>/tools/`, and record the working workflow path and checkpoint notes in `{workflow.tool_notes_path}`.

@@ -180,7 +180,9 @@ def main(argv: list[str] | None = None) -> int:
     lama_weights = find_lama_weights()
     if args.backend == "lama" or (args.backend == "auto" and lama_weights is not None):
         if lama_weights is None:
-            raise SystemExit("LaMa weights (`big-lama.pt`) not found. Run doctor.py --install --pack cleanplate")
+            raise SystemExit(
+                f'LaMa weights (`big-lama.pt`) not found. Run `uv run "{SKILL_ROOT}/scripts/doctor.py" --install --pack cleanplate`.'
+            )
         inpainted = inpaint_lama(src, mask, lama_weights, args.device)
         used_backend = "lama"
     else:

@@ -256,6 +256,12 @@ def build_contact_sheet(
         save_grid(crops, out_crops, cols=min(3, len(crops)))
 
 
+def _format_hf_keep_ts(ts: float) -> str:
+    """Format timestamp to match `hyperframes snapshot --keep` naming (`at-0s`, `at-1.5s`, `at-12.25s`)."""
+    s = f"{round(ts, 3):.3f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
 def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Path:
     if item.get("frame"):
         cand = frames_dir / str(item["frame"])
@@ -264,7 +270,10 @@ def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Pat
         raise FileNotFoundError(f"Snapshot frame not found: {cand}")
     ts = float(item["local_ts"]) if "local_ts" in item else float(item["ts"])
     ch = str(item.get("chapter") or "").strip()
+    ts_keep = _format_hf_keep_ts(ts)
     base_patterns = (
+        f"at-{ts_keep}s.png",
+        f"at-{ts_keep}s.jpg",
         f"t_{ts:.3f}.png",
         f"t_{ts:.2f}.png",
         f"t_{ts:.3f}.jpg",
@@ -282,10 +291,20 @@ def _resolve_snapshot_frame(frames_dir: pathlib.Path, item: dict) -> pathlib.Pat
     for cand in candidates:
         if cand.is_file():
             return cand
+    # Numeric tolerance fallback (<= 5ms) for `at-<sec>s.png` / `t_<sec>.png` in chapter or flat dir.
+    search_dirs = [frames_dir / ch, frames_dir] if ch else [frames_dir]
+    ts_pat = re.compile(r"^(?:at-|t_)?(\d+(?:\.\d+)?)s?\.(?:png|jpg)$", re.I)
+    for sdir in search_dirs:
+        if not sdir.is_dir():
+            continue
+        for fp in sorted(sdir.iterdir()):
+            m = ts_pat.match(fp.name)
+            if m and abs(float(m.group(1)) - ts) <= 0.005:
+                return fp
     scope = f"chapter={ch} local_ts={ts}" if ch else f"ts={ts}"
     raise FileNotFoundError(
         f"No snapshot frame matching {scope} in {frames_dir} "
-        "(set explicit 'frame' key or name files `<chapter>/t_<local_ts:.2f>.png` or `t_<ts:.2f>.png`)"
+        "(run scripts/capture_snapshots.py or name files `<chapter>/at-<local_ts>s.png` or `<chapter>/t_<local_ts:.2f>.png`)"
     )
 
 

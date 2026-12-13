@@ -70,12 +70,23 @@ class TestEnv(unittest.TestCase):
             mock.patch.object(_env.platform, "machine", return_value="AMD64"),
             mock.patch.object(_env, "_detect_ram_gb", return_value=(64.0, None)),
             mock.patch.object(_env, "_detect_ffmpeg_hw_encoders", return_value=(["h264_nvenc"], None)),
-            mock.patch.object(_env, "_detect_nvidia_vram_gb", return_value=8.0),
+            mock.patch.object(_env, "_detect_nvidia_vram_gb", return_value=(8.0, None)),
         ):
             hw = _env.detect_hardware_profile()
             self.assertEqual(hw["device"], "cuda")
             self.assertEqual(hw["cuda_vram_gb"], 8.0)
             self.assertEqual(hw["recommended_packs"], ["core", "cleanplate"])
+
+    def test_nvidia_vram_probe_error_recorded_in_probe_errors(self) -> None:
+        with (
+            mock.patch.object(_env.platform, "system", return_value="Linux"),
+            mock.patch.object(_env.platform, "machine", return_value="x86_64"),
+            mock.patch.object(_env, "_detect_ram_gb", return_value=(32.0, None)),
+            mock.patch.object(_env, "_detect_ffmpeg_hw_encoders", return_value=([], None)),
+            mock.patch.object(_env, "_detect_nvidia_vram_gb", return_value=(None, "nvidia-smi timed out")),
+        ):
+            hw = _env.detect_hardware_profile()
+            self.assertEqual(hw["probe_errors"]["nvidia_vram"], "nvidia-smi timed out")
 
     def test_resolve_hyperframes_cmd_uses_resolved_npx_path(self) -> None:
         with tempfile.TemporaryDirectory() as td:

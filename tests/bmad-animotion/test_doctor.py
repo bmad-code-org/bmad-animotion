@@ -30,19 +30,22 @@ class TestDoctor(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("Corrupt", err.getvalue())
 
-    def test_configure_persists_default_fps_and_providers_across_reprobe(self) -> None:
+    def test_configure_persists_providers_and_tool_notes_override(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg_path = pathlib.Path(td) / "config.json"
             tools_dir = pathlib.Path(td) / "tools"
+            custom_notes = pathlib.Path(td) / "team-notes.md"
+            custom_notes.write_text("# Notes\n", encoding="utf-8")
             env = {"ANIMOTION_CONFIG_PATH": str(cfg_path), "ANIMOTION_TOOLS_DIR": str(tools_dir)}
             out1 = io.StringIO()
-            with mock.patch.dict(os.environ, env):
+            with (
+                mock.patch.dict(os.environ, env),
+                mock.patch.object(doctor, "detect_local_image_endpoints", return_value=[]) as m_probe,
+            ):
                 with redirect_stdout(out1):
                     doctor.main(
                         [
                             "--configure",
-                            "--default-fps",
-                            "30",
                             "--image-provider",
                             "host-agent",
                             "--voice-provider",
@@ -51,21 +54,28 @@ class TestDoctor(unittest.TestCase):
                             "byo-audio",
                             "--sfx-provider",
                             "local-ai",
+                            "--tool-notes-path",
+                            str(custom_notes),
                             "--json",
                         ]
                     )
                 rep1 = json.loads(out1.getvalue())
-                self.assertEqual(rep1["defaults"]["fps"], 30)
-                self.assertEqual(rep1["hardware"]["render_defaults"]["stop_motion_fps"], 30)
                 self.assertFalse(rep1["needs_first_run_onboarding"])
+                self.assertEqual(rep1["providers"]["image"], "host-agent")
+                self.assertEqual(rep1["tool_notes_path"], str(custom_notes))
+                self.assertTrue(rep1["tool_notes_exists"])
+                self.assertTrue(rep1["local_endpoints_probed"])
+                m_probe.assert_called_once()
 
-                # Second run without --default-fps must preserve saved 30 fps.
+                # Default offline preflight does not probe localhost endpoints and preserves providers.
+                m_probe.reset_mock()
                 out2 = io.StringIO()
                 with redirect_stdout(out2):
-                    doctor.main(["--configure", "--json"])
+                    doctor.main(["--json", "--no-save-profile"])
                 rep2 = json.loads(out2.getvalue())
-                self.assertEqual(rep2["defaults"]["fps"], 30)
-                self.assertEqual(rep2["hardware"]["render_defaults"]["stop_motion_fps"], 30)
+                self.assertEqual(rep2["providers"]["image"], "host-agent")
+                self.assertFalse(rep2["local_endpoints_probed"])
+                m_probe.assert_not_called()
 
     def test_check_updates_detects_newer_versions_and_offline_graceful(self) -> None:
         installed = {"hyperframes": "0.4.2", "transformers": "4.49.0"}

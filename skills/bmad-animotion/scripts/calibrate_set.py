@@ -84,6 +84,38 @@ def sample_depth(depth_arr: np.ndarray | None, x: float, y: float) -> float:
     return float(depth_arr[iy, ix]) / 255.0
 
 
+def normalize_floor_bounds(raw: object, planes: dict) -> tuple[int, int, int, int] | None:
+    """Parse `floor_bounds` as `{x_min, x_max, y_min?, y_max?}`, `{x, y, w, h}`, `[x_min, x_max]`, or `[x0, y0, x1, y1]`."""
+    if not raw:
+        return None
+    plane_ys = [int(round(float(ps["y"]))) for ps in planes.values() if isinstance(ps, dict) and "y" in ps]
+    default_y0 = min(plane_ys) if plane_ys else 600
+    default_y1 = max(plane_ys) if plane_ys else 1040
+    if isinstance(raw, dict):
+        if all(k in raw for k in ("x", "y", "w", "h")):
+            x0, y0 = int(round(float(raw["x"]))), int(round(float(raw["y"])))
+            x1, y1 = x0 + int(round(float(raw["w"]))), y0 + int(round(float(raw["h"])))
+            return (x0, y0, x1, y1)
+        if "x_min" in raw and "x_max" in raw:
+            x0, x1 = int(round(float(raw["x_min"]))), int(round(float(raw["x_max"])))
+            y0 = int(round(float(raw.get("y_min", default_y0))))
+            y1 = int(round(float(raw.get("y_max", default_y1))))
+            return (x0, y0, x1, y1)
+    elif isinstance(raw, (list, tuple)):
+        if len(raw) == 2:
+            return (int(round(float(raw[0]))), default_y0, int(round(float(raw[1]))), default_y1)
+        if len(raw) == 4:
+            return (
+                int(round(float(raw[0]))),
+                int(round(float(raw[1]))),
+                int(round(float(raw[2]))),
+                int(round(float(raw[3]))),
+            )
+    raise SystemExit(
+        "Invalid 'floor_bounds' format in sets.json; expected {x_min,x_max[,y_min,y_max]}, {x,y,w,h}, or [x_min,x_max]."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Render full-res set calibration & anchor verification plate.")
     ap.add_argument("--sets-json", required=True, help="Path to sets.json.")
@@ -93,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--grid-step", type=int, default=100, help="Coordinate grid spacing in pixels (default 100).")
     ap.add_argument("--check-zoom", type=float, default=1.04, help="Test zoom for 2.5D parallax anchor envelope.")
     ap.add_argument("--check-px", type=float, default=0.012, help="Test +/- px amplitude for parallax envelope.")
+    ap.add_argument("--allow-single-plane", action="store_true", help="Permit fewer than 2 calibrated depth planes.")
     ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
     args = ap.parse_args(argv)
 
@@ -102,6 +135,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_key not in sets_cfg:
         raise SystemExit(f"Set key '{args.set_key}' not in {sets_path}. Available: {list(sets_cfg.keys())}")
     spec = sets_cfg[args.set_key]
+    planes = spec.get("planes", {})
+    if len(planes) < 2 and not args.allow_single_plane:
+        raise SystemExit(
+            f"Set '{args.set_key}' declares {len(planes)} depth plane(s); declare at least 2 calibrated planes in sets.json "
+            "(or pass --allow-single-plane)."
+        )
+    floor_bounds = normalize_floor_bounds(spec.get("floor_bounds"), planes)
 
     bg_path = resolve_asset_path(spec["bg"], assets_root, sets_path.parent)
     if not bg_path:
@@ -164,12 +204,24 @@ def main(argv: list[str] | None = None) -> int:
         dr.rectangle((rx - bw // 2, py_floor - bh, rx + bw // 2, py_floor), outline=col, width=2)
         dr.text((rx - bw // 2 + 4, py_floor - bh + 4), f"{pname} ref", fill=col)
 
+    if floor_bounds:
+        fx0, fy0, fx1, fy1 = floor_bounds
+        if fx0 >= fx1 or fy0 > fy1:
+            raise SystemExit(f"Invalid floor_bounds coordinates: {floor_bounds}")
+        y_top = fy0 if fy1 > fy0 else max(0, fy0 - 40)
+        dr.rectangle((fx0, y_top, fx1, fy1), fill=(40, 235, 160, 42), outline=(40, 245, 170, 240), width=3)
+        dr.line((fx0, 0, fx0, 1080), fill=(40, 245, 170, 140), width=2)
+        dr.line((fx1, 0, fx1, 1080), fill=(40, 245, 170, 140), width=2)
+        dr.text((fx0 + 8, max(8, y_top + 6)), f"FLOOR BOUNDS ({fx0}..{fx1}, y={fy0}..{fy1})", fill=(110, 255, 200, 255))
+
     for z in spec.get("no_cover_zones", []):
         zx, zy, zw, zh = z["x"], z["y"], z["w"], z["h"]
         dr.rectangle((zx, zy, zx + zw, zy + zh), fill=(255, 40, 180, 55), outline=(255, 70, 200, 240), width=3)
         dr.text((zx + 6, zy + 6), f"NO COVER: {z.get('label', 'zone')}", fill=(255, 160, 230, 255))
 
     for k, v in spec.items():
+        if k == "floor_bounds":
+            continue
         if isinstance(v, dict) and all(f in v for f in ("x", "y", "w", "h")):
             rx, ry, rw, rh = v["x"], v["y"], v["w"], v["h"]
             d_val = sample_depth(depth_arr, rx + rw * 0.5, ry + rh * 0.5)
@@ -205,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
                     "output": str(out_path),
                     "has_depth": depth_arr is not None,
                     "occluders": occluder_count,
-                    "planes": sorted(spec.get("planes", {}).keys()),
+                    "planes": sorted(planes.keys()),
+                    "floor_bounds": list(floor_bounds) if floor_bounds else None,
                 },
                 indent=2,
             )

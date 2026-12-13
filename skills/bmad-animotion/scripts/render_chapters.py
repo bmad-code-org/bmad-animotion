@@ -30,7 +30,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import ConfigError, detect_hardware_profile, load_config, resolve_hyperframes_cmd  # noqa: E402
+from _env import SKILL_ROOT, ConfigError, detect_hardware_profile, load_config, resolve_hyperframes_cmd  # noqa: E402
 
 
 def render_one_chapter(
@@ -95,7 +95,7 @@ def stitch_final(
     master_wav = project_dir / "audio" / "master_mix.wav"
     if not master_wav.exists() and not allow_silent:
         raise FileNotFoundError(
-            f"Missing unified mastered audio {master_wav}. Run `build_audio.py --stage mix` first, "
+            f'Missing unified mastered audio {master_wav}. Run `uv run "{SKILL_ROOT}/scripts/build_audio.py" --project . --stage mix` first, '
             "or pass `--allow-silent` to intentionally stitch a mute MP4."
         )
 
@@ -158,10 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     project_dir = pathlib.Path(args.project).expanduser().resolve()
     tl_path = project_dir / "audio" / "timeline.json"
     if not tl_path.is_file():
-        raise SystemExit(f"Missing {tl_path}; run build_audio.py first.")
+        raise SystemExit(f'Missing {tl_path}; run `uv run "{SKILL_ROOT}/scripts/build_audio.py" --project .` first.')
     tl = json.loads(tl_path.read_text(encoding="utf-8"))
-    saved_fps = (cfg.get("defaults") or {}).get("fps")
-    fps = args.fps or int(tl.get("fps") or saved_fps or rd.get("stop_motion_fps", 24))
+    fps = args.fps or int(tl.get("fps") or rd.get("stop_motion_fps", 24))
     use_gpu = (not args.no_gpu) and bool(rd.get("use_gpu_encode", False))
     hf_cmd = resolve_hyperframes_cmd(project_dir)
 

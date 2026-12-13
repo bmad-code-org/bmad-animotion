@@ -12,15 +12,13 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
 - **Natural facing & orientation:** Flip poses horizontally (`scale(-1, 1)`) whenever `natural_facing` opposes the direction of travel or the listener, and restore readable decals cleanly with `unmirror_rect` so text and badges never render backwards.
 - **Purposeful idle & acting:** Keep subtle alive micro-motion (breath, blinks, ambient background loops) active across dialogue holds so scenes never freeze.
 - **Resting arm posture:** Keep resting arms down by default and trigger brief gestures only during natural emphasis beats so raised arms do not read as frozen statues across long dialogue lines.
-- **Clear sightlines:** Never park secondary cast or props directly behind a foreground speaker's silhouette; offset them laterally or step them onto a distinct depth plane.
-- **Non-overlapping staging:** Maintain clean lateral margins between neighboring cast members unless physical contact is explicitly directed.
-- **Dedicated cutaway framing:** Show close-up reactions or inserts cleanly in dedicated cutaway beats rather than cramming them over busy foreground staging.
+- **Clear sightlines:** Offset secondary cast and props laterally or onto a separate depth plane from a foreground speaker's silhouette so sightlines stay unobstructed.
 - **Uncluttered UI & focal landmarks:** Keep titles and callouts outside `sets.json` `no_cover_zones`, and fade lower-third or caption overlays cleanly when the beat finishes.
 
 ## HyperFrames Determinism & Sync Laws
 
-Run `uv run "{skill-root}/scripts/sync_chapters.py" --project . --scaffold` (and re-run without `--scaffold` after any audio or voice-stem rebuild) to keep `#root` / `<audio>` durations synchronized with `audio/timeline.json`, ensure local offline `comp/shared/gsap.min.js` (install via `npm i gsap` if missing so renders never depend on a live CDN), and copy runtime JSON manifests into each chapter's local `data/` folder so `fetch("./data/...")` succeeds in HyperFrames.
-
+- **Chapter sync & local data manifests:** Run `uv run "{skill-root}/scripts/sync_chapters.py" --project . --scaffold` (and re-run without `--scaffold` after any audio or voice-stem rebuild) to keep `#root` / `<audio>` durations synchronized with `audio/timeline.json` and copy runtime JSON manifests into each chapter's local `data/` folder so `fetch("./data/...")` succeeds in HyperFrames.
+- **Offline GSAP bundle:** Keep GSAP local in `comp/shared/gsap.min.js` (run `npm i gsap` and re-run `uv run "{skill-root}/scripts/sync_chapters.py" --project .` if `gsap_local` is false) so renders never depend on a live CDN.
 - **Markup invariants:** Keep the `#root` and `#stage-webgl` markup scaffolded by `scripts/sync_chapters.py` intact — retain `data-layout-allow-overflow="true"` on `#stage-webgl` (required for full-bleed sizing in `hyperframes check`), keep an explicit `id` on every `<audio>` tag, and match `html, body, #root` background to the scene's dark ground tone so chapter cuts never flash white.
 - **Single deterministic timeline:** Drive every visual update exclusively from HyperFrames' master GSAP timeline clock `t` (`window.__hf.registerTimeline(tl)` with `onUpdate` calling `renderFrame(tl.time())`) — never `requestAnimationFrame`, `Date.now()`, `performance.now()`, or `Math.random()`, because parallel headless workers seek frames out of order.
 - **Async boot readiness:** Preload every image, JSON manifest, and WebGL texture inside `async function boot()`, render the `t = 0` frame before resolving, and await boot readiness before HyperFrames captures frame 0 so parallel workers never capture blank canvases.
@@ -38,21 +36,24 @@ Never evaluate faces, lip-sync, neck seams, joints, or badges on downsampled 6-u
    uv run "{skill-root}/scripts/sample_qa_timestamps.py" --timeline audio/timeline.json --out qa/qa_targets.json
    ```
    Populate `"crops"` in `qa/qa_targets.json` with tight crop boxes (`{chapter, group, label, local_ts, ts, box}`) for every speaking character's face/neck/badge and articulated joints across active viseme and blink timestamps.
-2. Capture static pre-render chapter frames with `hyperframes snapshot` into `qa/snapshots/<chapter>/t_<local_ts:.2f>.png` using each entry's `local_ts` (chapters start at `data-start="0"`).
+2. Capture deduplicated per-chapter pre-render snapshots deterministically via `scripts/capture_snapshots.py`:
+   ```bash
+   uv run "{skill-root}/scripts/capture_snapshots.py" --project . --manifest qa/qa_targets.json --out-dir qa/snapshots --json
+   ```
 3. Crop standalone 2x zoomed singles directly from the snapshot directory:
    ```bash
    uv run "{skill-root}/scripts/qa_inspect.py" --frames-dir qa/snapshots --manifest qa/qa_targets.json --out-dir qa/snap_audit --save-singles --upscale 2
    ```
-4. Inspect **every** standalone image in `qa/snap_audit/singles/*.jpg` plus wide plates by opening the rendered images directly (using a fresh review pass when available so author bias never excuses defects). Proceed to parallel MP4 rendering only when zero double mouths, floating necks, detached joints, mirrored decals, or bad floor contacts remain.
+4. Inspect **every** standalone image in `qa/snap_audit/singles/*.jpg` and wide plates by opening the rendered images directly (in a fresh review subagent if supported). Proceed to parallel MP4 rendering only when zero double mouths, floating necks, detached joints, mirrored decals, or bad floor contacts remain.
 
 ### Gate B: Parallel Render & Direct-from-MP4 QA
 
 1. Render all chapters concurrently with hardware-tuned defaults and stitch the final MP4 with unified mastered audio:
    ```bash
-   uv run "{skill-root}/scripts/render_chapters.py" --project . --json
+   uv run "{skill-root}/scripts/render_chapters.py" --project . --out renders/final.mp4 --json
    ```
-2. Run direct-from-MP4 loudness, A/V sync (`<= 0.05s`), frozen-segment, and standalone 2x crop verification (uses global stitched `ts` from `qa/qa_targets.json`):
+2. Run direct-from-MP4 loudness, A/V sync (`<= 0.05s`), frozen-segment, and standalone 2x crop verification (uses global stitched `ts` from `qa/qa_targets.json` and the stitched MP4 from step 1):
    ```bash
-   uv run "{skill-root}/scripts/qa_inspect.py" --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit --save-singles --upscale 2 --target-lufs <lufs>
+   uv run "{skill-root}/scripts/qa_inspect.py" --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit --save-singles --upscale 2 --target-lufs {workflow.target_lufs}
    ```
-3. Inspect every wide plate and standalone 2x crop in `qa/mp4_audit/singles/*.jpg` by opening the rendered images directly, verify `all_ok: true` in `scripts/qa_inspect.py` output, and log pass/fail evidence in `qa/qa_report.md` before final delivery.
+3. Inspect every wide plate and standalone 2x crop in `qa/mp4_audit/singles/*.jpg` by opening the rendered images directly, verify `all_ok: true` in `scripts/qa_inspect.py` output, log pass/fail evidence in `qa/qa_report.md`, and run `{workflow.on_complete}` if set.

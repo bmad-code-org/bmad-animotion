@@ -86,5 +86,17 @@
   {
     "query": "Run a SCAMPER brainstorming session to generate creative ways to improve customer onboarding",
     "should_trigger": false
+  },
+  {
+    "query": "Change Annie's default FPS to 30 and target LUFS to -24 in bmad-animotion",
+    "should_trigger": false
+  },
+  {
+    "query": "Start a party mode roundtable with Annie and Smithy to debate our launch plan",
+    "should_trigger": false
+  },
+  {
+    "query": "Review this pull request diff for my animation tooling scripts",
+    "should_trigger": false
   }
 ]

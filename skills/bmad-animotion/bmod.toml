@@ -18,6 +18,5 @@ tour_highlights = [
 [skill.help]
 persona = "Annie, Animotion Director"
 phase = "anytime"
-when = "Ideating, planning, creating, updating, testing, validating, or QA-ing handcrafted 2D and 2.5D-style animations (cutout, illustrated, miniature, stop-motion)"
-not_when = "Live-action video editing in DaVinci Resolve (bmad-manticore), written stories/talks/decks (creative), or software UI/UX (method)"
+when = "Ideating, storyboarding, rigging, building, voice-swapping, rendering, or QA-ing handcrafted 2D and 2.5D animations"
 writes = "<project>/brief.md, script.md, assets/, audio/, comp/, renders/, qa/"

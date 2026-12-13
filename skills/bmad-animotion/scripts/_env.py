@@ -34,7 +34,9 @@ def resolve_config_path() -> pathlib.Path:
     return DEFAULT_CONFIG_PATH
 
 
-def resolve_tool_notes_path() -> pathlib.Path:
+def resolve_tool_notes_path(override: str | None = None) -> pathlib.Path:
+    if override:
+        return pathlib.Path(override).expanduser()
     env_notes = os.environ.get("ANIMOTION_TOOL_NOTES_PATH")
     if env_notes:
         return pathlib.Path(env_notes).expanduser()
@@ -164,24 +166,24 @@ def _detect_ffmpeg_hw_encoders() -> tuple[list[str], str | None]:
     return found, None
 
 
-def _detect_nvidia_vram_gb() -> float | None:
-    """Probe NVIDIA VRAM via `nvidia-smi` before PyTorch is installed (returns max GPU VRAM in GB)."""
+def _detect_nvidia_vram_gb() -> tuple[float | None, str | None]:
+    """Probe NVIDIA VRAM via `nvidia-smi` before PyTorch is installed (returns `(max_gb, error)`)."""
     smi = shutil.which("nvidia-smi")
     if not smi:
-        return None
+        return None, None
     try:
         out = subprocess.check_output(
             [smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             text=True,
             timeout=5,
         )
         vals = [float(line.strip()) for line in out.splitlines() if line.strip()]
         if vals:
-            return round(max(vals) / 1024.0, 1)
-    except Exception:
-        return None
-    return None
+            return round(max(vals) / 1024.0, 1), None
+        return None, "nvidia-smi returned no GPU memory lines"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return None, str(exc)
 
 
 def place_diffusers_pipeline(pipe: Any, device: str, torch_mod: Any, low_vram_gb: float = 13.0) -> Any:
@@ -215,7 +217,13 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
     cpu_cores = os.cpu_count() or 4
     ram_gb, ram_error = _detect_ram_gb()
     hw_encoders, encoder_error = _detect_ffmpeg_hw_encoders()
-    detected_vram = cuda_vram_gb if cuda_vram_gb is not None else (None if is_apple_silicon else _detect_nvidia_vram_gb())
+    nvidia_vram_error: str | None = None
+    if cuda_vram_gb is not None:
+        detected_vram: float | None = cuda_vram_gb
+    elif is_apple_silicon:
+        detected_vram = None
+    else:
+        detected_vram, nvidia_vram_error = _detect_nvidia_vram_gb()
 
     device = torch_device
     if not device:
@@ -253,6 +261,8 @@ def detect_hardware_profile(torch_device: str | None = None, cuda_vram_gb: float
         probe_errors["ram"] = ram_error
     if encoder_error:
         probe_errors["ffmpeg_hw_encoders"] = encoder_error
+    if nvidia_vram_error:
+        probe_errors["nvidia_vram"] = nvidia_vram_error
 
     return {
         "os": sys_name,

@@ -54,7 +54,7 @@ class TestCalibrateSet(unittest.TestCase):
                     ]
                 )
 
-    def test_renders_verification_plate_and_json(self) -> None:
+    def test_renders_verification_plate_with_two_planes_and_floor_bounds(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_p = pathlib.Path(td)
             assets = td_p / "assets" / "sets"
@@ -62,7 +62,15 @@ class TestCalibrateSet(unittest.TestCase):
             Image.new("RGB", (320, 180), (40, 50, 60)).save(assets / "bg.png")
             sets_json = assets / "sets.json"
             sets_json.write_text(
-                json.dumps({"stage": {"bg": "sets/bg.png", "planes": {"Z1": {"y": 900, "scale": 1.0}}}}),
+                json.dumps(
+                    {
+                        "stage": {
+                            "bg": "sets/bg.png",
+                            "planes": {"Z1": {"y": 820, "scale": 0.78}, "Z3": {"y": 960, "scale": 1.0}},
+                            "floor_bounds": {"x_min": 180, "x_max": 1740, "y_min": 800, "y_max": 980},
+                        }
+                    }
+                ),
                 encoding="utf-8",
             )
             out_img = td_p / "verify.jpg"
@@ -85,6 +93,34 @@ class TestCalibrateSet(unittest.TestCase):
             self.assertTrue(out_img.is_file())
             rep = json.loads(buf.getvalue())
             self.assertEqual(rep["set_key"], "stage")
+            self.assertEqual(rep["planes"], ["Z1", "Z3"])
+            self.assertEqual(rep["floor_bounds"], [180, 800, 1740, 980])
+
+    def test_fewer_than_two_planes_fails_without_override(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            assets = td_p / "assets" / "sets"
+            assets.mkdir(parents=True)
+            Image.new("RGB", (320, 180), (40, 50, 60)).save(assets / "bg.png")
+            sets_json = assets / "sets.json"
+            sets_json.write_text(
+                json.dumps({"stage": {"bg": "sets/bg.png", "planes": {"Z1": {"y": 900, "scale": 1.0}}}}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(SystemExit) as ctx:
+                calibrate_set.main(
+                    [
+                        "--sets-json",
+                        str(sets_json),
+                        "--set-key",
+                        "stage",
+                        "--assets-root",
+                        str(td_p / "assets"),
+                        "--out",
+                        str(td_p / "verify.jpg"),
+                    ]
+                )
+            self.assertIn("at least 2 calibrated planes", str(ctx.exception))
 
 
 if __name__ == "__main__":
