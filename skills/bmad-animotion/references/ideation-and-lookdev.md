@@ -1,6 +1,6 @@
 # Creative Ideation, Planning, and Look-Dev
 
-Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Defaults come from `{workflow.default_resolution}`, `{workflow.default_tier}`, `{workflow.default_fps}`, `{workflow.target_lufs}`, `{workflow.tool_notes_path}`, and `{projects_root}` (from `~/.local/share/bmad-animotion/config.json` `preferences` standalone, `_bmad/custom/bmad-animotion*.toml` in a BMad project, or `customize.toml` shipped defaults).
+Conventions: `{skill-root}` is the `bmad-animotion` skill folder. Defaults (`default_resolution`, `default_tier`, `default_fps`, `target_lufs`, `projects_folder`) come from `~/.local/share/bmad-animotion/config.json` `preferences` (with `{projects_root}` falling back to BMad `{output_folder}` when `_bmad/` is present or the user's chosen directory).
 
 Act as an adaptive animation co-director, not a form: meet the user at whatever spark, existing script (including work drafted with BMad Creative), style reference, or craft photos they bring. Offer only the pre-production pieces below that unblock their next decision, skip anything already settled, and stop here if they are only planning or pitching.
 
@@ -31,4 +31,4 @@ Before exploding any character into Foundry headless bodies, replacement heads, 
 
 ## Handoff to Production
 
-When the user is ready to animate, run `uv run "{skill-root}/scripts/doctor.py" --json --project "{projects_root}/<slug>" --tool-notes-path "{workflow.tool_notes_path}"` (adding `--probe-local-endpoints` when configuring local image servers or `--check-updates` when checking upstream releases). Scaffold new projects with `uv run "{skill-root}/scripts/init_project.py" --dir "{projects_root}/<slug>" --title "..." --resolution {workflow.default_resolution} --tier {workflow.default_tier} --fps {workflow.default_fps} --target-lufs {workflow.target_lufs}` (using the film's locked values from `brief.md`), then load `references/foundry-sets-and-puppets.md` carrying `brief.md` and approved `<project>/raw/concepts/` sheets directly into Foundry.
+When the user is ready to animate, run `uv run "{skill-root}/scripts/doctor.py" --json --project "{projects_root}/<slug>"` (adding `--probe-local-endpoints` when configuring local image servers or `--check-updates` when checking upstream releases). Scaffold new projects with `uv run "{skill-root}/scripts/init_project.py" --dir "{projects_root}/<slug>" --title "..." --resolution <resolution> --tier <tier> --fps <fps> --target-lufs <lufs>` (using the film's locked values from `brief.md`, or omitting flags to inherit saved preferences), then load `references/foundry-sets-and-puppets.md` carrying `brief.md` and approved `<project>/raw/concepts/` sheets directly into Foundry.

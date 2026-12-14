@@ -6,13 +6,13 @@ Conventions: `{skill-root}` is the `bmad-animotion` skill folder.
 
 ## Production Preflight & Project Resume
 
-Before building, updating, testing, or rendering assets in a fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json --project <dir> --tool-notes-path "{workflow.tool_notes_path}"` (pass `--probe-local-endpoints` when probing localhost ComfyUI/Forge during onboarding, or `--check-updates` when checking upstream releases online):
+Before building, updating, testing, or rendering assets in a fresh session, run `uv run "{skill-root}/scripts/doctor.py" --json --project <dir>` (pass `--probe-local-endpoints` when probing localhost ComfyUI/Forge during onboarding, or `--check-updates` when checking upstream releases online):
 
 - If `project_state.exists` is true, read `project_state.brief_frontmatter` and `project_state.active_gate` to resume directly at the active gate instead of re-asking settled tier, FPS, or visual choices.
 - If `ok` is false, install missing required local packs with user approval using the `fix` command reported by `scripts/doctor.py` (optional packs and sizes are listed in `checks`).
-- If `needs_first_run_onboarding` is true, ask once for `missing_providers` (`image`, `voice`, `music`, `sfx`), optional local packs, and (in standalone mode without `_bmad/` overrides) any `missing_preferences` (`default_resolution`, `default_tier`, `default_fps`), then save machine-local preferences and provider config via `uv run "{skill-root}/scripts/doctor.py" --configure`.
+- If `needs_first_run_onboarding` is true, ask once for `missing_providers` (`image`, `voice`, `music`, `sfx`), optional local packs, and any `missing_preferences` (`default_resolution`, `default_tier`, `default_fps`), then save machine-local preferences and provider config via `uv run "{skill-root}/scripts/doctor.py" --configure`.
 - If `image` is unconfigured and neither a built-in host image tool nor `detected_local_image_endpoints` (from `--probe-local-endpoints` / `--configure`) is present, explicitly offer an image MCP, a local generator (`local-comfyui` / `local-cli`), or `byo-manual` (below).
-- If `updates_available` is non-empty, mention available upgrades in one line and ask before updating; after any upgrade or `version_changes`, inspect `--help` or release notes and update `{workflow.tool_notes_path}`.
+- If `updates_available` is non-empty, mention available upgrades in one line and ask before updating; after any upgrade or `version_changes`, inspect `--help` or release notes and update `~/.local/share/bmad-animotion/tool-notes.md`.
 
 ## Multi-Plane Living Sets
 
@@ -68,10 +68,10 @@ Use only for characters, creatures, or props whose Craft Tier calls for articula
 
 ## Image-Source Agnostic Foundry
 
-Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skill-root}/scripts/doctor.py" --json --probe-local-endpoints` (and `{workflow.tool_notes_path}` for saved local endpoints or wrappers):
+Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skill-root}/scripts/doctor.py" --json --probe-local-endpoints` (and `~/.local/share/bmad-animotion/tool-notes.md` for saved local endpoints or wrappers):
 
 - `host-agent`: invoke the host agent's built-in image tool or connected image MCP directly in parallel. If the current host has no image tool, offer to switch to a local generator, an image MCP, or `byo-manual`.
-- `local-comfyui`: submit `#dcdcdc` grid/plate prompts to the configured ComfyUI HTTP endpoint (e.g. `http://127.0.0.1:8188/prompt`) using a reusable project workflow wrapper under `<project>/tools/`, and record the working workflow path and checkpoint notes in `{workflow.tool_notes_path}`.
+- `local-comfyui`: submit `#dcdcdc` grid/plate prompts to the configured ComfyUI HTTP endpoint (e.g. `http://127.0.0.1:8188/prompt`) using a reusable project workflow wrapper under `<project>/tools/`, and record the working workflow path and checkpoint notes in `~/.local/share/bmad-animotion/tool-notes.md`.
 - `local-cli`: invoke the user's configured local generator CLI or local server wrapper (such as Automatic1111/Forge, Draw Things, Flux/SDXL CLI, or a custom script); if none is wired yet, offer to research and scaffold a small wrapper for the user's installed tool.
 - `byo-manual`: write a numbered prompt or photo checklist with exact drop paths (`raw/sets/...`, `raw/puppets/...`), pause for the user to place illustrated, photographed, or externally generated files, and resume automated segmentation, clean-plating, depth/normal mapping, and calibration.
 

@@ -561,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--tool-notes-path",
         default="",
-        help="Override tool-notes.md path (pass {workflow.tool_notes_path} from customize.toml).",
+        help="Override tool-notes.md path (defaults to ~/.local/share/bmad-animotion/tool-notes.md).",
     )
     ap.add_argument(
         "--probe-local-endpoints",

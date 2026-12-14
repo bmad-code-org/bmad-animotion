@@ -55,6 +55,6 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
    ```
 2. Run direct-from-MP4 loudness, A/V sync (`<= 0.05s`), frozen-segment, standalone full-frame wide plate (`wide/*.jpg`), and standalone 2x crop (`singles/*.jpg`) verification (uses global stitched `ts` from `qa/qa_targets.json` and the stitched MP4 from step 1):
    ```bash
-   uv run "{skill-root}/scripts/qa_inspect.py" --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit --save-singles --upscale 2 --target-lufs {workflow.target_lufs}
+   uv run "{skill-root}/scripts/qa_inspect.py" --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit --save-singles --upscale 2 --target-lufs <target_lufs>
    ```
-3. Verify `all_ok: true` in `scripts/qa_inspect.py` output, then launch a **fresh QA subagent** reading `{skill-root}/references/visual-qa.md` in full to inspect every `qa/mp4_audit/wide/*.jpg` and `qa/mp4_audit/singles/*.jpg` independently. Log the reviewer's verdict and inspected files in `qa/qa_report.md`; deliver (and run `{workflow.on_complete}` if set) **only** on an unconditional `PASS` after the final edit.
+3. Verify `all_ok: true` in `scripts/qa_inspect.py` output, then launch a **fresh QA subagent** reading `{skill-root}/references/visual-qa.md` in full to inspect every `qa/mp4_audit/wide/*.jpg` and `qa/mp4_audit/singles/*.jpg` independently. Log the reviewer's verdict and inspected files in `qa/qa_report.md`; deliver **only** on an unconditional `PASS` after the final edit.

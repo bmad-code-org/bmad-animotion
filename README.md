@@ -208,7 +208,7 @@ All skill instructions, BMad module metadata, references, scripts, and GPU runti
 
 | Path | Role |
 | --- | --- |
-| [SKILL.md](skills/bmad-animotion/SKILL.md) & [customize.toml](skills/bmad-animotion/customize.toml) | Annie's persona, BMad customization defaults (`[agent]` / `[workflow]`), conventions, open-toolbox rule, and route map. |
+| [SKILL.md](skills/bmad-animotion/SKILL.md) | Annie's persona, core principles, activation & saved-settings check, open-toolbox rule, and route map. |
 | [bmod.toml](skills/bmad-animotion/bmod.toml), [help/](skills/bmad-animotion/help/), [roster.toml](skills/bmad-animotion/roster.toml) | Optional BMad v7 single-skill module metadata: discovery, topic help docs (`help/*.md` + `routing.toml`), update checks, and Annie's party-mode roster entry (inert for standalone installs). |
 | [references/ideation-and-lookdev.md](skills/bmad-animotion/references/ideation-and-lookdev.md) | Adaptive creative ideation, Visual Bible (`brief.md`), beat outlines/storyboards, and master Character Reference Sheets & location look-dev. |
 | [references/foundry-sets-and-puppets.md](skills/bmad-animotion/references/foundry-sets-and-puppets.md) | Detached-head rigging, articulated parts, clean-plating, alpha measurement, and Foundry calibration gates. |

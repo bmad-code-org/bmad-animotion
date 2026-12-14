@@ -7,14 +7,14 @@ Conventions: `{skill-root}` is the `bmad-animotion` skill folder.
 ## Script & Audio Config Contracts
 
 - Edit scaffolded `script.md` (`## Chapter <n>: <Title>` with lines formatted as ``- `<stem_id>` [<delivery>]: <text>``, mapping directly to `audio/stems/<stem_id>.wav`). Run `uv run "{skill-root}/scripts/build_audio.py" --project . --stats` anytime to check spoken word counts and 130–150 WPM duration bounds without running TTS.
-- Edit scaffolded `audio_config.json` (voice mappings, `pronunciations` regex fixes, `foley_plan`, and `target_lufs` — defaulting to `{workflow.target_lufs}`, `-14.0` for web/YouTube or `-24.0` for broadcast TV).
+- Edit scaffolded `audio_config.json` (voice mappings, `pronunciations` regex fixes, `foley_plan`, and `target_lufs` — defaulting to saved `target_lufs`, `-14.0` for web/YouTube or `-24.0` for broadcast TV).
 
 ## Cross-Platform Scratch TTS, Alignment & Voice Swap
 
 Run one identical command on macOS Apple Silicon (`mlx-audio` Kokoro-82M) and Linux/Windows/Intel (PyTorch `kokoro` Kokoro-82M):
 
 ```bash
-uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps {workflow.default_fps} --json
+uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps <fps> --json
 ```
 
 `scripts/build_audio.py` generates local Kokoro scratch stems, aligns word timestamps and visemes into `audio/timeline.json`, ducks background music under speech, and writes unified loudness-matched per-chapter WAVs (`audio/chapters/<ch>_mix.wav`) so chapter cuts have zero loudness jumps.
