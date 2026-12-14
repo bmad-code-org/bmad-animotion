@@ -30,15 +30,16 @@ uv run "{skill-root}/scripts/build_audio.py" --project . --stage all --fps <fps>
 
 ## Foley, Ambient Beds, and Background Music
 
-- **Local AI foley & ambient beds (`scripts/sfx.py`):** When `packs["audio-fx"]` is true in `uv run "{skill-root}/scripts/doctor.py" --json` (installed via `uv run "{skill-root}/scripts/doctor.py" --install --pack audio-fx`; `AudioLDM2`, licensed `CC-BY-NC-SA-4.0`), generate 48 kHz stereo WAVs into `audio/sfx/` via `uv run "{skill-root}/scripts/sfx.py" --prompt "..." --duration <sec> --out audio/sfx/<name>.wav --json`. For commercial projects or machines without `audio-fx`, place royalty-free 48 kHz WAVs directly into `audio/sfx/`.
+- **Local AI foley & ambient beds (`scripts/sfx.py`):** When `packs["audio-fx"]` is true in `uv run "{skill-root}/scripts/doctor.py" --json` (installed via `uv run "{skill-root}/scripts/doctor.py" --install --pack audio-fx`; `AudioLDM2`, licensed `CC-BY-NC-SA-4.0`), generate 48 kHz stereo WAVs into `audio/sfx/` via `uv run "{skill-root}/scripts/sfx.py" --prompt "..." --duration <sec> --out audio/sfx/<name>.wav --json`. AudioLDM2 works best for longer atmospheric/ambient beds (`5–15s`) and defaults to CPU on Apple Silicon to avoid MPS vocoder glitches; for **short crisp mechanical foley** (clicks, shutters, snaps, pops, slides) or commercial projects, prefer external studio SFX (e.g., ElevenLabs Sound Effects) or royalty-free 48 kHz WAVs dropped directly into `audio/sfx/`.
 - **Background music:** Place one or more royalty-free `.wav` tracks in `audio/music/` (from a local generator, host media tool, or user-supplied library). `scripts/build_audio.py` crossfade-loops and ducks music under active speech.
 
 ## Pre-Render Audio QA Gate
 
-Pass `scripts/qa_audio.py` before rendering a single video chapter:
+1. **Direct-listening audition (mandatory):** Never rely on numeric metrics alone — `qa_audio.py` cannot hear mangled foley screeches, off-prompt sound effects, or voice onset glitches. Directly audition every generated voice stem (`audio/stems/*.wav`) and every foley cue (`audio/sfx/*.wav`) using audio-capable file reading when available (or flag them for user audition) before mixing, and regenerate or replace any harsh, clipped, or off-prompt clip.
+2. **Automated pre-render Audio QA:** Pass `scripts/qa_audio.py` before rendering a single video chapter:
 
 ```bash
 uv run "{skill-root}/scripts/qa_audio.py" --timeline audio/timeline.json --chapters-dir audio/chapters
 ```
 
-Proceed to video rendering only when `scripts/qa_audio.py` returns `all_ok: true`. Fix flagged transcript mismatches in `audio_config.json` -> `pronunciations` and regenerate only affected stems via `--stage tts,align,mix --only-stems <id>`.
+Proceed to video rendering only when every voice/foley stem sounds clean on audition **and** `scripts/qa_audio.py` returns `all_ok: true`. Fix flagged transcript mismatches in `audio_config.json` -> `pronunciations` and regenerate only affected stems via `--stage tts,align,mix --only-stems <id>`.

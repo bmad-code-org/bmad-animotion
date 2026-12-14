@@ -67,11 +67,16 @@ def _find_audioldm2_snapshot() -> pathlib.Path | None:
 def _save_stereo_48k(mono_or_stereo: np.ndarray, sr: int, out_path: pathlib.Path, peak_level: float = 0.72) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     arr = np.asarray(mono_or_stereo, dtype=np.float32)
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        raise RuntimeError("Generated audio contains NaN/Inf or is empty (try --device cpu or an external SFX provider).")
+    raw_peak = float(np.max(np.abs(arr)))
+    if raw_peak < 1e-6:
+        raise RuntimeError("Generated audio is silent (try a different seed, --device cpu, or an external SFX provider).")
     if arr.ndim == 1:
         delay = max(1, int(0.003 * sr))
         right = np.roll(arr, delay)
         arr = np.stack([arr, right], axis=1)
-    peak = float(np.max(np.abs(arr))) + 1e-8
+    peak = raw_peak + 1e-8
     arr = arr / peak * peak_level
     if sr == SR_OUT:
         sf.write(str(out_path), arr, SR_OUT, subtype="PCM_16")
@@ -116,7 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--duration", type=float, default=3.0, help="Target duration in seconds (1.5..15.0, default 3.0).")
     ap.add_argument("--seed", type=int, default=1964, help="Deterministic RNG seed.")
     ap.add_argument("--steps", type=int, default=35, help="Diffusion steps (default 35).")
-    ap.add_argument("--device", default="auto", choices=["auto", "mps", "cuda", "cpu"])
+    ap.add_argument(
+        "--device",
+        default="auto",
+        choices=["auto", "mps", "cuda", "cpu"],
+        help="Compute device (`auto` uses cuda if available, else cpu — avoids known AudioLDM2 MPS vocoder artifacts).",
+    )
     ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
     args = ap.parse_args(argv)
 
@@ -135,7 +145,9 @@ def main(argv: list[str] | None = None) -> int:
 
     dev = args.device
     if dev == "auto":
-        dev = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+        # AudioLDM2's HiFi-GAN vocoder frequently produces harsh metallic artifacts on Apple Silicon MPS;
+        # default to CUDA when available and CPU (float32) otherwise unless --device mps is explicitly requested.
+        dev = "cuda" if torch.cuda.is_available() else "cpu"
 
     audio, sr = generate_audioldm2(args.prompt, args.duration, dev, args.seed, steps=args.steps)
     out_path = pathlib.Path(args.out)

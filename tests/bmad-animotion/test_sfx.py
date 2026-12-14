@@ -38,6 +38,15 @@ class TestSfx(unittest.TestCase):
             self.assertEqual(data.shape, (4800, 2))
             self.assertAlmostEqual(float(np.max(np.abs(data))), 0.72, delta=0.02)
 
+    @unittest.skipUnless(HAS_AUDIO_DEPS, "requires numpy and soundfile")
+    def test_save_stereo_48k_rejects_nan_and_silent_audio(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_p = pathlib.Path(td) / "bad.wav"
+            with self.assertRaises(RuntimeError):
+                sfx._save_stereo_48k(np.array([0.0, np.nan, 0.1], dtype=np.float32), 48000, out_p)
+            with self.assertRaises(RuntimeError):
+                sfx._save_stereo_48k(np.zeros(4800, dtype=np.float32), 48000, out_p)
+
     def test_missing_diffusers_exits_nonzero_with_install_hint(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             out_p = pathlib.Path(td) / "hearth.wav"

@@ -22,7 +22,7 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
 - **Offline GSAP bundle:** Keep GSAP local in `comp/shared/gsap.min.js` (run `npm i gsap` and re-run `uv run "{skill-root}/scripts/sync_chapters.py" --project .` if `gsap_local` is false) so renders never depend on a live CDN.
 - **Markup invariants:** Keep the `#root` and `#stage-webgl` markup scaffolded by `scripts/sync_chapters.py` intact — retain `data-layout-allow-overflow="true"` on `#stage-webgl` (required for full-bleed sizing in `hyperframes check`), keep an explicit `id` on every `<audio>` tag, and match `html, body, #root` background to the scene's dark ground tone so chapter cuts never flash white.
 - **Single deterministic timeline:** Drive every visual update exclusively from HyperFrames' master GSAP timeline clock `t` (`window.__hf.registerTimeline(tl)` with `onUpdate` calling `renderFrame(tl.time())`) — never `requestAnimationFrame`, `Date.now()`, `performance.now()`, or `Math.random()`, because parallel headless workers seek frames out of order.
-- **Async boot readiness:** Preload every image, JSON manifest, and WebGL texture inside `async function boot()`, render the `t = 0` frame before resolving, and await boot readiness before HyperFrames captures frame 0 so parallel workers never capture blank canvases.
+- **Async boot readiness:** Preload every image, JSON manifest, and WebGL texture inside `async function boot()`, render the timeline's current time `tl.time()` (not hardcoded `0`, so seeks at snapshot time never race or flash frame 0) before resolving, and await boot readiness before HyperFrames captures frames so parallel workers never capture blank or stale canvases.
 - **Exact 2.5D overlay lock:** Project every 2D overlay coordinate (cast feet, shadow anchors, glowing windows, animated prop slots, light sources) through `projectPlatePoint(plateX, plateY, depthVal, camParams)` from `comp/shared/webgl-25d.js` so 2D layers lock pixel-for-pixel to the WebGL parallax camera across zoom and pan moves.
 - **Pre-render structural check:** Run `hyperframes check comp/chapters/<ch>` on every chapter before Gate A; fix every error or layout warning before taking snapshots.
 
@@ -45,7 +45,7 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
    ```bash
    uv run "{skill-root}/scripts/qa_inspect.py" --frames-dir qa/snapshots --manifest qa/qa_targets.json --out-dir qa/snap_audit --save-singles --upscale 2
    ```
-4. Launch a **fresh QA subagent** (passing ONLY `{skill-root}/references/visual-qa.md`, `<project>/brief.md`, `qa/qa_targets.json`, `qa/snap_audit/wide/*.jpg`, and `qa/snap_audit/singles/*.jpg` — zero author commentary). Proceed to parallel MP4 rendering **only** after an unconditional `PASS`; after any fix, re-capture and launch a brand-new fresh QA subagent.
+4. Launch a **fresh QA subagent** (passing ONLY `{skill-root}/references/visual-qa.md`, `<project>/brief.md`, `qa/qa_targets.json`, `qa/snap_audit/wide/*.jpg`, and `qa/snap_audit/singles/*.jpg` — zero author commentary). Proceed to parallel MP4 rendering **only** after an unconditional `PASS`. On `FAIL`, batch **every** flagged defect (including missing poses or physical props) in one thorough pass before re-capturing and launching a brand-new fresh QA subagent so QA converges in 1–2 passes.
 
 ### Gate B: Parallel Render & Direct-from-MP4 QA
 

@@ -23,6 +23,12 @@ BMad Animotion is a self-contained Agent Skill, BMad v7-compatible single-skill 
 
 Every local pack runs free on your own machine and requires explicit user confirmation before downloading; external image generators, studio voices, and custom audio stems are pluggable opt-ins configured once per machine.
 
+### Watch: *Meet Annie* (60s Showcase — Made End-to-End with BMad Animotion)
+
+[![Watch Meet Annie — 1080p Showcase MP4](assets/meet-annie-poster.jpg)](https://github.com/bmad-code-org/bmad-animotion/raw/main/assets/meet-annie-1080p.mp4)
+
+> **[Play / Download 1080p MP4 (`assets/meet-annie-1080p.mp4`, 60s, H.264, -14.0 LUFS)](assets/meet-annie-1080p.mp4)** — directed, rigged (8 poses, 9 ECC-locked replacement heads, behind-body scarf tail, clean-chassis Pip the owl + Barnaby the lantern moth), lit with `Depth-Anything-V2` parallax and `Marigold-Normals`, voiced with ElevenLabs `eleven_v4` + studio foley, and verified through cold-context Foundry, Gate A, and Gate B visual QA (`obsessive` tier).
+
 ## Install
 
 Requires [Node.js](https://nodejs.org) 22+, [uv](https://docs.astral.sh/uv/) (Python 3.11+), [FFmpeg](https://ffmpeg.org) (with `ffprobe`), and an AI coding tool that supports Agent Skills (Claude Code, OpenAI Codex, Cursor, Antigravity, Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode, Windsurf, and others).
