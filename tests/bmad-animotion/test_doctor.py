@@ -54,6 +54,14 @@ class TestDoctor(unittest.TestCase):
                             "byo-audio",
                             "--sfx-provider",
                             "local-ai",
+                            "--default-resolution",
+                            "3840x2160",
+                            "--default-tier",
+                            "cinematic",
+                            "--default-fps",
+                            "24",
+                            "--target-lufs",
+                            "-14.0",
                             "--tool-notes-path",
                             str(custom_notes),
                             "--json",
@@ -61,21 +69,82 @@ class TestDoctor(unittest.TestCase):
                     )
                 rep1 = json.loads(out1.getvalue())
                 self.assertFalse(rep1["needs_first_run_onboarding"])
+                self.assertEqual(rep1["missing_preferences"], [])
                 self.assertEqual(rep1["providers"]["image"], "host-agent")
+                self.assertEqual(rep1["preferences"]["default_resolution"], "3840x2160")
+                self.assertEqual(rep1["preferences"]["default_tier"], "cinematic")
                 self.assertEqual(rep1["tool_notes_path"], str(custom_notes))
                 self.assertTrue(rep1["tool_notes_exists"])
                 self.assertTrue(rep1["local_endpoints_probed"])
                 m_probe.assert_called_once()
 
-                # Default offline preflight does not probe localhost endpoints and preserves providers.
+                # Default offline preflight does not probe localhost endpoints and preserves providers & preferences.
                 m_probe.reset_mock()
                 out2 = io.StringIO()
                 with redirect_stdout(out2):
                     doctor.main(["--json", "--no-save-profile"])
                 rep2 = json.loads(out2.getvalue())
                 self.assertEqual(rep2["providers"]["image"], "host-agent")
+                self.assertEqual(rep2["preferences"]["default_resolution"], "3840x2160")
                 self.assertFalse(rep2["local_endpoints_probed"])
                 m_probe.assert_not_called()
+
+    def test_status_mode_flags_missing_preferences_even_when_providers_configured(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            tools_dir = pathlib.Path(td) / "tools"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "providers": {
+                            "image": "host-agent",
+                            "voice": "local-kokoro",
+                            "music": "byo-audio",
+                            "sfx": "local-ai",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {"ANIMOTION_CONFIG_PATH": str(cfg_path), "ANIMOTION_TOOLS_DIR": str(tools_dir)}
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, env):
+                with redirect_stdout(out):
+                    rc = doctor.main(["--status", "--json"])
+            self.assertEqual(rc, 0)
+            rep = json.loads(out.getvalue())
+            self.assertTrue(rep["config_exists"])
+            self.assertEqual(rep["missing_providers"], [])
+            self.assertEqual(rep["missing_preferences"], ["default_resolution", "default_tier", "default_fps"])
+            self.assertTrue(rep["needs_first_run_onboarding"])
+            self.assertEqual(rep["effective_preferences"]["default_resolution"], "1920x1080")
+
+    def test_configure_rejects_invalid_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            env = {"ANIMOTION_CONFIG_PATH": str(cfg_path), "ANIMOTION_TOOLS_DIR": str(pathlib.Path(td) / "tools")}
+            for bad_res in ("4k-ish", "0x0", "1920x0"):
+                err = io.StringIO()
+                with (
+                    mock.patch.dict(os.environ, env),
+                    mock.patch.object(doctor, "detect_local_image_endpoints", return_value=[]),
+                ):
+                    with redirect_stderr(err):
+                        rc = doctor.main(["--configure", "--default-resolution", bad_res])
+                self.assertEqual(rc, 1)
+                self.assertIn("invalid --default-resolution", err.getvalue())
+
+    def test_status_rejects_incompatible_mutating_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            env = {"ANIMOTION_CONFIG_PATH": str(cfg_path), "ANIMOTION_TOOLS_DIR": str(pathlib.Path(td) / "tools")}
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, env):
+                with redirect_stderr(err):
+                    rc = doctor.main(["--status", "--tools-root", str(pathlib.Path(td) / "other")])
+            self.assertEqual(rc, 1)
+            self.assertIn("read-only", err.getvalue())
+            self.assertFalse(cfg_path.exists())
 
     def test_check_updates_detects_newer_versions_and_offline_graceful(self) -> None:
         installed = {"hyperframes": "0.4.2", "transformers": "4.49.0"}

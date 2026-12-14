@@ -10,5 +10,5 @@ rules = [
 kind = "intent"
 when = "Plan, direct, update, render, or QA a handcrafted 2D or 2.5D animated video"
 recommend = "bmad-animotion"
-why = "Annie directs the modular pipeline from visual bible and rigs through audio-first lip-sync, lighting, and 2x visual QA."
+why = "Annie directs the modular pipeline from visual bible and rigs through audio-first lip-sync, lighting, and full-frame + 2x visual QA."
 topic = "animotion/workflow-and-tiers"

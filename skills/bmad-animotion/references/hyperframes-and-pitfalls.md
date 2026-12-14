@@ -13,7 +13,8 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
 - **Purposeful idle & acting:** Keep subtle alive micro-motion (breath, blinks, ambient background loops) active across dialogue holds so scenes never freeze.
 - **Resting arm posture:** Keep resting arms down by default and trigger brief gestures only during natural emphasis beats so raised arms do not read as frozen statues across long dialogue lines.
 - **Clear sightlines:** Offset secondary cast and props laterally or onto a separate depth plane from a foreground speaker's silhouette so sightlines stay unobstructed.
-- **Uncluttered UI & focal landmarks:** Keep titles and callouts outside `sets.json` `no_cover_zones`, and fade lower-third or caption overlays to zero opacity when the beat finishes.
+- **Uncluttered UI & focal landmarks:** Keep titles and callouts outside `sets.json` `no_cover_zones`, fade lower-third or caption overlays to zero opacity when the beat finishes, and keep safe margins from all four frame edges so pills and subtitles never clip.
+- **Craft-tier staging & surprise-and-delight floor (`cinematic` / `obsessive`):** Never leave a hero frozen in one static front-facing pose and framing across the film — block distinct body poses (`body_<pose>.png`), purposeful camera/shot-scale shifts across beats, and real handcrafted physical props/layers rather than flat Canvas2D `roundRect` placeholder cards. For `obsessive` scenes, deliver the planned **5–10 surprise-and-delight handcrafted details per scene** (reactive critters, working mechanisms, physical follow-through, light/particle interplay) subordinate to the story beat.
 
 ## HyperFrames Determinism & Sync Laws
 
@@ -27,24 +28,24 @@ Before writing `comp/chapters/<ch>/index.html`, write `comp/chapters/<ch>/blocki
 
 ## Two-Stage Visual QA (Gate A Snapshots -> Gate B MP4)
 
-Never evaluate faces, lip-sync, neck seams, joints, or badges on downsampled 6-up or 8-up contact mosaics — downsampling hides double mouths, floating necks, and mirrored badges.
+**Mandatory cold-context QA:** Every Gate A, Gate B, and post-edit re-check MUST execute in a **fresh, zero-context QA subagent** (or fresh session when subagents are unavailable) instructed to read `{skill-root}/references/visual-qa.md` in full and execute the fail-closed audit independently. Self-grading by the authoring agent is **forbidden**, and any visual/rig/scene change automatically triggers a brand-new fresh QA run.
 
-### Gate A: Pre-Render Snapshot Crop Audit (Before Rendering MP4s)
+### Gate A: Pre-Render Snapshot Audit — Full-Frame Wide Plates + 2x Crops (Before Rendering MP4s)
 
 1. Generate compact active viseme, blink, and wide-plate timestamps without reading giant `audio/timeline.json` files raw:
    ```bash
    uv run "{skill-root}/scripts/sample_qa_timestamps.py" --timeline audio/timeline.json --out qa/qa_targets.json
    ```
-   Populate `"crops"` in `qa/qa_targets.json` with tight crop boxes (`{chapter, group, label, local_ts, ts, box}`) for every speaking character's face/neck/badge and articulated joints across active viseme and blink timestamps.
+   Populate `"crops"` in `qa/qa_targets.json` with tight crop boxes (`{chapter, group, label, local_ts, ts, box}`) for every speaking character's face/neck/badge, articulated joints, and attached limbs/props across active viseme and blink timestamps, and verify `"wide_samples"` covers every chapter's key beats.
 2. Capture deduplicated per-chapter pre-render snapshots deterministically via `scripts/capture_snapshots.py`:
    ```bash
    uv run "{skill-root}/scripts/capture_snapshots.py" --project . --manifest qa/qa_targets.json --out-dir qa/snapshots --json
    ```
-3. Crop standalone 2x zoomed singles directly from the snapshot directory:
+3. Extract standalone headerless full-frame wide plates (`wide/*.jpg`) and standalone 2x zoomed detail crops (`singles/*.jpg`) directly from the snapshot directory:
    ```bash
    uv run "{skill-root}/scripts/qa_inspect.py" --frames-dir qa/snapshots --manifest qa/qa_targets.json --out-dir qa/snap_audit --save-singles --upscale 2
    ```
-4. Inspect **every** standalone image in `qa/snap_audit/singles/*.jpg` and wide plates by opening the rendered images directly (in a fresh review subagent if supported). Proceed to parallel MP4 rendering only when zero double mouths, floating necks, detached joints, mirrored decals, or bad floor contacts remain.
+4. Launch a **fresh QA subagent** (passing ONLY `{skill-root}/references/visual-qa.md`, `<project>/brief.md`, `qa/qa_targets.json`, `qa/snap_audit/wide/*.jpg`, and `qa/snap_audit/singles/*.jpg` — zero author commentary). Proceed to parallel MP4 rendering **only** after an unconditional `PASS`; after any fix, re-capture and launch a brand-new fresh QA subagent.
 
 ### Gate B: Parallel Render & Direct-from-MP4 QA
 
@@ -52,8 +53,8 @@ Never evaluate faces, lip-sync, neck seams, joints, or badges on downsampled 6-u
    ```bash
    uv run "{skill-root}/scripts/render_chapters.py" --project . --out renders/final.mp4 --json
    ```
-2. Run direct-from-MP4 loudness, A/V sync (`<= 0.05s`), frozen-segment, and standalone 2x crop verification (uses global stitched `ts` from `qa/qa_targets.json` and the stitched MP4 from step 1):
+2. Run direct-from-MP4 loudness, A/V sync (`<= 0.05s`), frozen-segment, standalone full-frame wide plate (`wide/*.jpg`), and standalone 2x crop (`singles/*.jpg`) verification (uses global stitched `ts` from `qa/qa_targets.json` and the stitched MP4 from step 1):
    ```bash
    uv run "{skill-root}/scripts/qa_inspect.py" --mp4 renders/final.mp4 --manifest qa/qa_targets.json --out-dir qa/mp4_audit --save-singles --upscale 2 --target-lufs {workflow.target_lufs}
    ```
-3. Inspect every wide plate and standalone 2x crop in `qa/mp4_audit/singles/*.jpg` by opening the rendered images directly, verify `all_ok: true` in `scripts/qa_inspect.py` output, log pass/fail evidence in `qa/qa_report.md`, and run `{workflow.on_complete}` if set.
+3. Verify `all_ok: true` in `scripts/qa_inspect.py` output, then launch a **fresh QA subagent** reading `{skill-root}/references/visual-qa.md` in full to inspect every `qa/mp4_audit/wide/*.jpg` and `qa/mp4_audit/singles/*.jpg` independently. Log the reviewer's verdict and inspected files in `qa/qa_report.md`; deliver (and run `{workflow.on_complete}` if set) **only** on an unconditional `PASS` after the final edit.

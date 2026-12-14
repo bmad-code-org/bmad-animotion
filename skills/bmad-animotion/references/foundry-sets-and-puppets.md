@@ -10,7 +10,7 @@ Before building, updating, testing, or rendering assets in a fresh session, run 
 
 - If `project_state.exists` is true, read `project_state.brief_frontmatter` and `project_state.active_gate` to resume directly at the active gate instead of re-asking settled tier, FPS, or visual choices.
 - If `ok` is false, install missing required local packs with user approval using the `fix` command reported by `scripts/doctor.py` (optional packs and sizes are listed in `checks`).
-- If `needs_first_run_onboarding` is true, ask once for `missing_providers` (`image`, `voice`, `music`, `sfx`) and optional local packs, then save machine-local hardware/provider config via `uv run "{skill-root}/scripts/doctor.py" --configure`.
+- If `needs_first_run_onboarding` is true, ask once for `missing_providers` (`image`, `voice`, `music`, `sfx`), optional local packs, and (in standalone mode without `_bmad/` overrides) any `missing_preferences` (`default_resolution`, `default_tier`, `default_fps`), then save machine-local preferences and provider config via `uv run "{skill-root}/scripts/doctor.py" --configure`.
 - If `image` is unconfigured and neither a built-in host image tool nor `detected_local_image_endpoints` (from `--probe-local-endpoints` / `--configure`) is present, explicitly offer an image MCP, a local generator (`local-comfyui` / `local-cli`), or `byo-manual` (below).
 - If `updates_available` is non-empty, mention available upgrades in one line and ask before updating; after any upgrade or `version_changes`, inspect `--help` or release notes and update `{workflow.tool_notes_path}`.
 
@@ -49,6 +49,7 @@ Separate speaking characters at the neck socket rather than pasting small mouth-
 
 Use only for characters, creatures, or props whose Craft Tier calls for articulated motion or embedded surface cycles; build each from a stable base chassis with independent child parts:
 
+- **Clean chassis & true Z-order (zero double appendages):** Never bolt moving arms, wings, tails, or attachments onto a character, creature, or prop chassis that still has static painted ones — generate the chassis without those moving limbs or erase them cleanly with `uv run "{skill-root}/scripts/cleanplate.py"` first so animated layers never double-image over frozen painted limbs (e.g., four-winged birds or arms over painted sleeves). In `drawDetachedPuppet` (`comp/shared/rigs.js`), draw trailing scarves, tails, wings, rear arms, and shoulder joints tucked behind coats or sleeves via `onDrawBehindBody`; reserve `onDrawBodyAttachment` strictly for front-of-torso overlays.
 - **Hinged moving parts:**
   - Generate an exploded part kit on flat `#dcdcdc` gray with every moving piece separated at consistent scale.
   - Shape single-hinge rounded overlap caps so mating pieces rotate smoothly without pinching or double-stacking bulky joint caps on both sides; seat sockets inside the parent silhouette.
@@ -76,9 +77,9 @@ Check `providers.image` and `detected_local_image_endpoints` from `uv run "{skil
 
 ## Isolated Foundry Rig Gate
 
-Verify every detached-head character and articulated kit in isolation before writing scene code:
+Verify **every** animated subject — detached-head heroes, articulated kits, sidekick creatures, and every attached limb, wing, scarf, or held prop — in isolation before writing scene code (never wire uncalibrated attachments ad-hoc in scene scripts):
 
-- Run `uv run "{skill-root}/scripts/calibrate_rig.py"` (`--mode detached --save-singles --upscale 2 --show-joints` for replacement heads, or `--mode bones --out-pivots ... --out-stress ...` for articulated IK kits; see `--help` for full flags).
+- Run `uv run "{skill-root}/scripts/calibrate_rig.py"` (`--mode detached --save-singles --upscale 2 --show-joints` for replacement heads, or `--mode bones --out-pivots ... --out-stress ...` for articulated IK kits; see `--help` for full flags), and render an isolated full-body + attachment proof plate for every hero attachment and sidekick creature showing both resting and extreme poses.
 - Optionally launch `uv run "{skill-root}/scripts/preview_rig.py" --project . --port 8765` to test zoom, horizontal flips, expressions, wardrobe swaps, and walk/bend routines interactively in a browser.
 
-Inspect every standalone 2x head/collar crop (`closed`, `mid`, `wide`, `o`, `blink`, and emotional states) and full flipped/unflipped plate by opening the rendered images directly. Proceed to scene production only when every head aligns at the neck socket with zero double mouths or collar gaps, every badge stays un-mirrored at full border coverage, and every joint rotates concentrically across extremes.
+**Mandatory cold-context QA:** Hand all Foundry calibration plates and 2× crops to a **fresh, zero-context QA subagent** (or fresh session) instructed to read `{skill-root}/references/visual-qa.md` in full and return an unconditional `PASS`/`FAIL`. Proceed to scene production only on a fresh-reviewer `PASS`, and automatically re-run a fresh QA reviewer after any rig or sprite fix.

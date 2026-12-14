@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -22,9 +24,69 @@ DEFAULT_HOME_ROOT = pathlib.Path.home() / ".local" / "share" / "bmad-animotion"
 DEFAULT_TOOLS_ROOT = DEFAULT_HOME_ROOT / "2d-tools"
 DEFAULT_CONFIG_PATH = DEFAULT_HOME_ROOT / "config.json"
 
+DEFAULT_PREFERENCES: dict[str, Any] = {
+    "default_resolution": "1920x1080",
+    "default_tier": "living",
+    "default_fps": 24,
+    "target_lufs": -14.0,
+    "projects_folder": "",
+}
+
+VALID_TIERS = ("minimal", "living", "cinematic", "obsessive")
+VALID_FPS = (24, 30, 60)
+REQUIRED_PREFERENCE_KEYS = ("default_resolution", "default_tier", "default_fps")
+
 
 class ConfigError(RuntimeError):
     """Raised when the user-local bmad-animotion config.json exists but cannot be parsed."""
+
+
+def parse_resolution(raw: Any) -> str | None:
+    """Validate and normalize a WxH resolution string (requiring positive dimensions >= 64)."""
+    if not isinstance(raw, str):
+        return None
+    m = re.fullmatch(r"\s*(\d+)[xX](\d+)\s*", raw)
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if w < 64 or h < 64:
+        return None
+    return f"{w}x{h}"
+
+
+def parse_target_lufs(raw: Any) -> float | None:
+    """Validate a finite loudness target in LUFS ([-60.0, 0.0])."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    val = float(raw)
+    if not math.isfinite(val) or val < -60.0 or val > 0.0:
+        return None
+    return val
+
+
+def get_preferences(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return validated effective standalone preferences merged over shipped defaults."""
+    data = load_config() if cfg is None else cfg
+    saved = data.get("preferences")
+    merged = dict(DEFAULT_PREFERENCES)
+    if not isinstance(saved, dict):
+        return merged
+    res = parse_resolution(saved.get("default_resolution"))
+    if res is not None:
+        merged["default_resolution"] = res
+    tier = saved.get("default_tier")
+    if isinstance(tier, str) and tier in VALID_TIERS:
+        merged["default_tier"] = tier
+    fps = saved.get("default_fps")
+    if not isinstance(fps, bool) and isinstance(fps, int) and fps in VALID_FPS:
+        merged["default_fps"] = fps
+    lufs = parse_target_lufs(saved.get("target_lufs"))
+    if lufs is not None:
+        merged["target_lufs"] = lufs
+    proj_dir = saved.get("projects_folder")
+    if isinstance(proj_dir, str):
+        merged["projects_folder"] = proj_dir.strip()
+    return merged
 
 
 def resolve_config_path() -> pathlib.Path:

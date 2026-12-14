@@ -64,6 +64,10 @@ class TestQaInspect(unittest.TestCase):
             self.assertEqual(len(singles), 1)
             crop_img = cv2.imread(str(singles[0]))
             self.assertEqual(crop_img.shape[:2], (400, 400))
+            wide_files = list((out_dir / "wide").glob("*.jpg"))
+            self.assertEqual(len(wide_files), 1)
+            wide_img = cv2.imread(str(wide_files[0]))
+            self.assertEqual(wide_img.shape[:2], (1080, 1920))
 
     def test_frames_dir_resolves_chapter_local_ts_for_chapter2_plus(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -109,6 +113,36 @@ class TestQaInspect(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 qa_inspect.main(["--frames-dir", str(frames), "--manifest", str(m_path), "--out-dir", str(td_p / "audit"), "--save-singles"])
             self.assertIn("empty 'crops'", str(ctx.exception))
+
+    def test_save_singles_caps_4k_and_preserves_vertical_aspect_ratio(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            frames = td_p / "snapshots"
+            frames.mkdir()
+            img_4k = np.full((2160, 3840, 3), 30, dtype=np.uint8)
+            img_vert = np.full((1920, 1080, 3), 60, dtype=np.uint8)
+            cv2.imwrite(str(frames / "f_4k.png"), img_4k)
+            cv2.imwrite(str(frames / "f_vert.png"), img_vert)
+
+            manifest = {
+                "wide_samples": [
+                    {"label": "", "frame": "f_4k.png"},
+                    {"label": "vertical_beat", "frame": "f_vert.png"},
+                ],
+                "crops": [{"group": "faces", "label": "face", "frame": "f_4k.png", "box": [100, 100, 100, 100]}],
+            }
+            m_path = td_p / "qa_targets.json"
+            m_path.write_text(json.dumps(manifest), encoding="utf-8")
+            out_dir = td_p / "audit"
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = qa_inspect.main(["--frames-dir", str(frames), "--manifest", str(m_path), "--out-dir", str(out_dir), "--save-singles"])
+            self.assertEqual(rc, 0)
+            wide_files = sorted((out_dir / "wide").glob("*.jpg"))
+            self.assertEqual([p.name for p in wide_files], ["01_wide_1.jpg", "02_vertical_beat.jpg"])
+            self.assertEqual(cv2.imread(str(wide_files[0])).shape[:2], (1080, 1920))
+            self.assertEqual(cv2.imread(str(wide_files[1])).shape[:2], (1920, 1080))
 
     def test_requires_exactly_one_of_mp4_or_frames_dir(self) -> None:
         with self.assertRaises(SystemExit):

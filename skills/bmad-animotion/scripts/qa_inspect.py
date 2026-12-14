@@ -9,9 +9,9 @@ Two-stage visual & technical QA verifier for bmad-animotion renders and pre-rend
 Supports two input modes:
   1. Gate B (`--mp4`): direct-from-MP4 A/V sync (`<= 0.05s`), broadcast loudness
      (`target_lufs +/- 1.0 LUFS`, `<= max_true_peak dBTP`), raw freeze + blurred dead-hold scans,
-     plus 960x540 wide plates and standalone 2x zoomed tight crops (`--save-singles --upscale 2`).
+     plus standalone full-frame wide plates (`wide/*.jpg`) and standalone 2x zoomed tight crops (`singles/*.jpg`, `--save-singles --upscale 2`).
   2. Gate A (`--frames-dir`): runs the exact same `--manifest --save-singles --upscale 2`
-     standalone tight-crop extractor on pre-render `hyperframes snapshot` PNG/JPG directories
+     standalone wide-plate + tight-crop extractor on pre-render `hyperframes snapshot` PNG/JPG directories
      (matching crop item `frame` filename or `ts` timestamp naming).
 
 Examples:
@@ -329,15 +329,49 @@ def _run_manifest_with_loader(
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
 
+    if save_singles and not wide_items:
+        print(
+            "[qa_inspect] warning: manifest has an empty 'wide_samples' list; no standalone full-frame wide plates written to wide/",
+            file=sys.stderr,
+        )
+
     if wide_items:
+        wide_dir = out_dir / "wide"
+        if save_singles:
+            wide_dir.mkdir(parents=True, exist_ok=True)
         chunk = 6
+        wide_idx = 0
         for part_idx in range(0, len(wide_items), chunk):
             batch = wide_items[part_idx : part_idx + chunk]
             tiles = []
             for item in batch:
+                wide_idx += 1
                 fr = load_frame(item)
-                lg = cv2.resize(fr, (960, 540), interpolation=cv2.INTER_AREA)
+                h_fr, w_fr = fr.shape[:2]
                 ts_lbl = f"t={item['ts']:.2f}s" if "ts" in item else str(item.get("frame", ""))
+                if save_singles:
+                    # Save each wide plate as an individual full-frame image (preserving aspect ratio, max 1920px long edge).
+                    long_edge = max(w_fr, h_fr)
+                    if long_edge > 1920:
+                        scale = 1920.0 / long_edge
+                        standalone_wide = cv2.resize(
+                            fr,
+                            (max(1, int(round(w_fr * scale))), max(1, int(round(h_fr * scale)))),
+                            interpolation=cv2.INTER_AREA,
+                        )
+                    else:
+                        standalone_wide = fr
+                    raw_lbl = str(item.get("label") or "").strip()
+                    safe_lbl = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_lbl).strip("_.") or f"wide_{wide_idx}"
+                    wide_dst = wide_dir / f"{wide_idx:02d}_{safe_lbl}.jpg"
+                    cv2.imwrite(str(wide_dst), standalone_wide, [int(cv2.IMWRITE_JPEG_QUALITY), 94])
+                    written.append(str(wide_dst))
+                grid_scale = min(960.0 / max(1, w_fr), 540.0 / max(1, h_fr), 1.0)
+                lg = cv2.resize(
+                    fr,
+                    (max(1, int(round(w_fr * grid_scale))), max(1, int(round(h_fr * grid_scale)))),
+                    interpolation=cv2.INTER_AREA,
+                )
                 tiles.append(stamp_header(lg, f"{item.get('label', '')} | {ts_lbl}"))
             dst = out_dir / f"wide_part{part_idx // chunk + 1:02d}.jpg"
             save_grid(tiles, dst, cols=min(2, len(tiles)))
@@ -438,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-crops", help="Output 1:1 tight-crop sheet JPG.")
     ap.add_argument("--manifest", help="JSON manifest with wide_samples and grouped 1:1 crop boxes.")
     ap.add_argument("--out-dir", help="Output directory for --manifest visual sheets.")
-    ap.add_argument("--save-singles", action="store_true", help="Write each tight crop as its own standalone image (prevents mosaic downsampling).")
+    ap.add_argument("--save-singles", action="store_true", help="Write each full-frame wide plate (wide/*.jpg) and tight crop (singles/*.jpg) as its own standalone image.")
     ap.add_argument("--upscale", type=float, default=1.0, help="Upscale factor for standalone single crops (e.g. 2.0 for 200%% face/joint inspection).")
     ap.add_argument("--target-lufs", type=float, default=-14.0, help="Expected integrated loudness target in LUFS (default -14.0).")
     ap.add_argument("--lufs-tolerance", type=float, default=1.0, help="Allowed +/- LUFS tolerance around --target-lufs (default 1.0).")

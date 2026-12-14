@@ -107,6 +107,7 @@ export function drawDetachedPuppet(ctx, rig, bodyImgs, headImgs, opts = {}) {
     headRotDeg = 0,
     headLiftY = 0,
     seed = 0.7,
+    onDrawBehindBody = null,
     onDrawHeadAttachment = null,
     onDrawBodyAttachment = null,
   } = opts;
@@ -200,6 +201,12 @@ export function drawDetachedPuppet(ctx, rig, bodyImgs, headImgs, opts = {}) {
   };
 
   const drawBody = () => {
+    const attachCtx = { bw, feetX, feetY, neckX, neckY, qt, isSpeaking, rms, bodyNeedsFlip, dirSign };
+    if (typeof onDrawBehindBody === "function") {
+      ctx.save();
+      onDrawBehindBody(ctx, attachCtx);
+      ctx.restore();
+    }
     ctx.save();
     if (bodyNeedsFlip) {
       ctx.translate(bw, 0);
@@ -212,7 +219,9 @@ export function drawDetachedPuppet(ctx, rig, bodyImgs, headImgs, opts = {}) {
     }
     ctx.restore();
     if (typeof onDrawBodyAttachment === "function") {
-      onDrawBodyAttachment(ctx, { bw, feetX, feetY, qt, isSpeaking, rms });
+      ctx.save();
+      onDrawBodyAttachment(ctx, attachCtx);
+      ctx.restore();
     }
   };
 

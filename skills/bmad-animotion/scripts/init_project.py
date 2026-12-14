@@ -28,7 +28,7 @@ _SCRIPTS_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _env import SKILL_ROOT  # noqa: E402
+from _env import SKILL_ROOT, ConfigError, get_preferences, parse_resolution, parse_target_lufs  # noqa: E402
 
 GITIGNORE = """# Heavy rendered video, audio stems, and temporary caches stay off git
 raw/
@@ -49,7 +49,7 @@ slug: {slug}
 craft_tier: {tier}
 atmosphere_tier: {tier}
 fps: {fps}
-resolution: 1920x1080
+resolution: {resolution}
 target_lufs: {target_lufs}
 ---
 
@@ -88,13 +88,41 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Scaffold a clean standalone bmad-animotion project.")
     ap.add_argument("--dir", required=True, help="Target project directory.")
     ap.add_argument("--title", default="Untitled Animotion", help="Film title.")
-    ap.add_argument("--tier", default="living", choices=["minimal", "living", "cinematic", "obsessive"])
-    ap.add_argument("--fps", type=int, default=24, choices=[24, 30, 60], help="Project FPS (default: 24; pass {workflow.default_fps} from customize.toml).")
-    ap.add_argument("--target-lufs", type=float, default=-14.0, help="Target integrated loudness in LUFS (default -14.0).")
+    ap.add_argument("--tier", default=None, choices=["minimal", "living", "cinematic", "obsessive"])
+    ap.add_argument("--fps", type=int, default=None, choices=[24, 30, 60], help="Project FPS (defaults to saved preference or 24).")
+    ap.add_argument(
+        "--resolution",
+        default=None,
+        help="Output resolution WxH (e.g. 1920x1080, 3840x2160, 1080x1920; defaults to saved preference or 1920x1080).",
+    )
+    ap.add_argument("--target-lufs", type=float, default=None, help="Target integrated loudness in LUFS (defaults to saved preference or -14.0).")
     ap.add_argument("--json", action="store_true", help="Emit clean JSON summary on stdout.")
     args = ap.parse_args(argv)
 
-    fps = args.fps
+    try:
+        prefs = get_preferences()
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    tier = args.tier or str(prefs["default_tier"])
+    fps = args.fps if args.fps is not None else int(prefs["default_fps"])
+    raw_res = args.resolution if args.resolution is not None else str(prefs["default_resolution"])
+    resolution = parse_resolution(raw_res)
+    if resolution is None:
+        print(
+            f"error: invalid --resolution '{raw_res}' (expected positive WxH >= 64x64, e.g. 1920x1080)",
+            file=sys.stderr,
+        )
+        return 1
+    raw_lufs = args.target_lufs if args.target_lufs is not None else float(prefs["target_lufs"])
+    target_lufs = parse_target_lufs(raw_lufs)
+    if target_lufs is None:
+        print(
+            f"error: invalid --target-lufs '{raw_lufs}' (expected finite LUFS between -60.0 and 0.0)",
+            file=sys.stderr,
+        )
+        return 1
     proj = pathlib.Path(args.dir).expanduser().resolve()
     slug = proj.name
     for sub in [
@@ -133,7 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     write_if_missing(".gitignore", GITIGNORE)
     write_if_missing(
         "brief.md",
-        BRIEF_TEMPLATE.format(title=args.title, slug=slug, tier=args.tier, fps=fps, target_lufs=args.target_lufs),
+        BRIEF_TEMPLATE.format(
+            title=args.title,
+            slug=slug,
+            tier=tier,
+            fps=fps,
+            resolution=resolution,
+            target_lufs=target_lufs,
+        ),
     )
     write_if_missing("script.md", SCRIPT_TEMPLATE.format(title=args.title, slug=slug, fps=fps))
     write_if_missing(
@@ -142,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "title": args.title,
                 "fps": fps,
-                "target_lufs": args.target_lufs,
+                "target_lufs": target_lufs,
                 "voices": {"narrator": {"voice": "af_heart", "lang_code": "a", "speed": 1.05}},
                 "speaker_pan": {"narrator": 0.0},
                 "pronunciations": {},
@@ -159,9 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         "project_dir": str(proj),
         "title": args.title,
         "slug": slug,
-        "tier": args.tier,
+        "tier": tier,
         "fps": fps,
-        "target_lufs": args.target_lufs,
+        "resolution": resolution,
+        "target_lufs": target_lufs,
         "created_files": created,
         "copied_runtime_modules": copied,
     }

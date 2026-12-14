@@ -26,6 +26,41 @@ class TestEnv(unittest.TestCase):
                 loaded = _env.load_config()
                 self.assertEqual(loaded["defaults"]["fps"], 30)
 
+    def test_get_preferences_merges_saved_over_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            with mock.patch.dict(os.environ, {"ANIMOTION_CONFIG_PATH": str(cfg_path)}):
+                self.assertEqual(_env.get_preferences()["default_resolution"], "1920x1080")
+                self.assertEqual(_env.get_preferences()["default_tier"], "living")
+                _env.save_config({"preferences": {"default_resolution": "3840x2160", "default_tier": "obsessive"}})
+                prefs = _env.get_preferences()
+                self.assertEqual(prefs["default_resolution"], "3840x2160")
+                self.assertEqual(prefs["default_tier"], "obsessive")
+                self.assertEqual(prefs["default_fps"], 24)
+                self.assertEqual(prefs["target_lufs"], -14.0)
+
+    def test_get_preferences_ignores_malformed_values_and_parse_resolution_rejects_zero(self) -> None:
+        self.assertIsNone(_env.parse_resolution("0x0"))
+        self.assertIsNone(_env.parse_resolution("0x1080"))
+        self.assertIsNone(_env.parse_resolution("1920x0"))
+        self.assertEqual(_env.parse_resolution("01920X01080"), "1920x1080")
+        bad_cfg = {
+            "preferences": {
+                "default_resolution": "",
+                "default_tier": "bogus",
+                "default_fps": True,
+                "target_lufs": "loud",
+                "projects_folder": "  /tmp/films  ",
+            }
+        }
+        prefs = _env.get_preferences(bad_cfg)
+        self.assertEqual(prefs["default_resolution"], "1920x1080")
+        self.assertEqual(prefs["default_tier"], "living")
+        self.assertEqual(prefs["default_fps"], 24)
+        self.assertEqual(prefs["target_lufs"], -14.0)
+        self.assertEqual(prefs["projects_folder"], "/tmp/films")
+        self.assertEqual(_env.get_preferences({"preferences": ["not-a-dict"]}), _env.DEFAULT_PREFERENCES)
+
     def test_load_config_raises_on_corrupt_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg_path = pathlib.Path(td) / "config.json"

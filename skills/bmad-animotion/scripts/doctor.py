@@ -47,10 +47,15 @@ if _SCRIPTS_DIR not in sys.path:
 
 import frontmatter  # noqa: E402
 from _env import (  # noqa: E402
+    DEFAULT_PREFERENCES,
+    REQUIRED_PREFERENCE_KEYS,
     SKILL_ROOT,
     ConfigError,
     detect_hardware_profile,
+    get_preferences,
     load_config,
+    parse_resolution,
+    parse_target_lufs,
     resolve_config_path,
     resolve_hf_cache,
     resolve_tool_notes_path,
@@ -486,8 +491,42 @@ def main(argv: list[str] | None = None) -> int:
         default="core",
         help="Comma-separated packs to install with --install: core,cleanplate,lighting,audio-fx,all (default: core)",
     )
-    ap.add_argument("--configure", action="store_true", help="Update user provider & hardware config.json.")
+    ap.add_argument(
+        "--status",
+        action="store_true",
+        help="Fast zero-subprocess status check of saved config, preferences, providers, and cached packs (for activation).",
+    )
+    ap.add_argument("--configure", action="store_true", help="Update user provider, preference & hardware config.json.")
     ap.add_argument("--tools-root", default="", help="Override tools/model cache directory stored in config.json.")
+    ap.add_argument(
+        "--default-resolution",
+        default="",
+        help="Default output resolution stored in config.json (e.g. 1920x1080, 3840x2160, 1080x1920).",
+    )
+    ap.add_argument(
+        "--default-tier",
+        choices=("minimal", "living", "cinematic", "obsessive"),
+        default="",
+        help="Default Craft & Atmosphere Tier stored in config.json.",
+    )
+    ap.add_argument(
+        "--default-fps",
+        type=int,
+        choices=(24, 30, 60),
+        default=None,
+        help="Default frame rate stored in config.json (24, 30, or 60).",
+    )
+    ap.add_argument(
+        "--target-lufs",
+        type=float,
+        default=None,
+        help="Default mastered integrated loudness in LUFS stored in config.json (e.g. -14.0 or -24.0).",
+    )
+    ap.add_argument(
+        "--projects-folder",
+        default=None,
+        help="Optional default parent folder for new film projects stored in config.json.",
+    )
     ap.add_argument(
         "--image-provider",
         choices=("host-agent", "local-comfyui", "local-cli", "byo-manual"),
@@ -544,6 +583,44 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    has_config_flag = any(
+        [
+            args.configure,
+            args.image_provider,
+            args.image_endpoint,
+            args.voice_provider,
+            args.music_provider,
+            args.music_cmd,
+            args.sfx_provider,
+            args.default_resolution,
+            args.default_tier,
+            args.default_fps is not None,
+            args.target_lufs is not None,
+            args.projects_folder is not None,
+        ]
+    )
+
+    if args.status:
+        incompatible = [
+            flag
+            for flag, active in [
+                ("--configure", args.configure),
+                ("--install", args.install),
+                ("--tools-root", bool(args.tools_root)),
+                ("--check-updates", args.check_updates),
+                ("--probe-local-endpoints", args.probe_local_endpoints),
+                ("--project", bool(args.project)),
+                ("provider/preference flags", has_config_flag and not args.configure),
+            ]
+            if active
+        ]
+        if incompatible:
+            print(
+                f"error: --status is a read-only check and cannot be combined with: {', '.join(incompatible)}",
+                file=sys.stderr,
+            )
+            return 1
+
     if args.tools_root:
         cfg["tools_root"] = str(pathlib.Path(args.tools_root).expanduser())
         if not args.no_save_profile:
@@ -553,6 +630,75 @@ def main(argv: list[str] | None = None) -> int:
     hf_cache = resolve_hf_cache(tools_root)
     venv_py = resolve_venv_python(tools_root)
     doctor_cmd = f'uv run "{SKILL_ROOT}/scripts/doctor.py"'
+    tool_notes_path = resolve_tool_notes_path(override=args.tool_notes_path or None)
+
+    if args.status:
+        cache_roots = [hf_cache, pathlib.Path.home() / ".cache" / "huggingface"]
+        birefnet = find_cached_model("ZhengPeng7/BiRefNet", cache_roots) or find_cached_model("ZhengPeng7/BiRefNet_HR", cache_roots)
+        rmbg = find_cached_model("briaai/RMBG-1.4", cache_roots)
+        rmbg_ok = bool(rmbg and (rmbg / "model.safetensors").exists() and (rmbg / "briarmbg.py").exists())
+        depth = find_cached_model("depth-anything/Depth-Anything-V2-Base-hf", cache_roots) or find_cached_model(
+            "depth-anything/Depth-Anything-V2-Small-hf", cache_roots
+        )
+        venv_exists = venv_py.exists()
+        lama_ok = venv_exists and (find_lama_weights(hf_cache) is not None)
+        marigold_ok = venv_exists and bool(
+            find_cached_model("prs-eth/marigold-normals-lcm-v0-1", cache_roots)
+            or find_cached_model("prs-eth/marigold-normals-v1-1", cache_roots)
+        )
+        audioldm2_ok = venv_exists and bool(find_cached_model("cvssp/audioldm2", cache_roots))
+        kokoro_ok = bool(
+            find_cached_model("mlx-community/Kokoro-82M-bf16", cache_roots)
+            or find_cached_model("hexgrad/Kokoro-82M", cache_roots)
+        )
+        whisper_ok = bool(
+            find_cached_model("Systran/faster-whisper-base.en", cache_roots)
+            or find_cached_model("Systran/faster-whisper-tiny.en", cache_roots)
+        )
+        configured_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+        saved_preferences = cfg.get("preferences") if isinstance(cfg.get("preferences"), dict) else {}
+        effective_preferences = get_preferences(cfg)
+        missing_providers = [k for k in ("image", "voice", "music", "sfx") if not configured_providers.get(k)]
+        missing_preferences = [k for k in REQUIRED_PREFERENCE_KEYS if saved_preferences.get(k) in (None, "")]
+        status_report = {
+            "config_exists": resolve_config_path().exists(),
+            "config_path": str(resolve_config_path()),
+            "tool_notes_path": str(tool_notes_path),
+            "tool_notes_exists": tool_notes_path.is_file(),
+            "venv_exists": venv_exists,
+            "tools_root": str(tools_root),
+            "hardware": cfg.get("hardware") if isinstance(cfg.get("hardware"), dict) else {},
+            "providers": configured_providers,
+            "missing_providers": missing_providers,
+            "preferences": saved_preferences,
+            "effective_preferences": effective_preferences,
+            "missing_preferences": missing_preferences,
+            "needs_first_run_onboarding": bool(missing_providers or missing_preferences),
+            "installed_packs_hint": {
+                "core": bool(venv_exists and (birefnet or rmbg_ok) and depth),
+                "cleanplate": lama_ok,
+                "lighting": marigold_ok,
+                "audio-fx": audioldm2_ok,
+                "voice": kokoro_ok and whisper_ok,
+            },
+        }
+        if args.json:
+            print(json.dumps(status_report, indent=2))
+        else:
+            installed_names = [k for k, v in status_report["installed_packs_hint"].items() if v]
+            ep = effective_preferences
+            print(f"bmad-animotion status | config={'present' if status_report['config_exists'] else 'not created yet'}")
+            print(f"installed packs: {', '.join(installed_names) if installed_names else 'none yet'}")
+            print(
+                f"defaults: resolution={ep['default_resolution']}, tier={ep['default_tier']}, "
+                f"fps={ep['default_fps']}, target_lufs={ep['target_lufs']}"
+            )
+            if status_report["needs_first_run_onboarding"]:
+                print(
+                    f"onboarding needed: missing_providers={missing_providers}, "
+                    f"missing_preferences={missing_preferences}"
+                )
+        return 0
 
     if args.install:
         raw_packs = [p.strip().lower() for p in args.pack.split(",") if p.strip()]
@@ -573,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
     if venv_info.get("device_error"):
         hw.setdefault("probe_errors", {})["torch_device"] = venv_info["device_error"]
 
-    providers = dict(cfg.get("providers") or {})
+    providers = dict(cfg["providers"]) if isinstance(cfg.get("providers"), dict) else {}
     if args.image_provider:
         providers["image"] = args.image_provider
     if args.image_endpoint:
@@ -587,13 +733,43 @@ def main(argv: list[str] | None = None) -> int:
     if args.sfx_provider:
         providers["sfx"] = args.sfx_provider
 
+    preferences = dict(cfg["preferences"]) if isinstance(cfg.get("preferences"), dict) else {}
+    if args.default_resolution:
+        res_clean = parse_resolution(args.default_resolution)
+        if res_clean is None:
+            print(
+                f"error: invalid --default-resolution '{args.default_resolution}' "
+                "(expected positive WxH >= 64x64, e.g. 1920x1080)",
+                file=sys.stderr,
+            )
+            return 1
+        preferences["default_resolution"] = res_clean
+    if args.default_tier:
+        preferences["default_tier"] = args.default_tier
+    if args.default_fps is not None:
+        preferences["default_fps"] = args.default_fps
+    if args.target_lufs is not None:
+        lufs_val = parse_target_lufs(args.target_lufs)
+        if lufs_val is None:
+            print(
+                f"error: invalid --target-lufs '{args.target_lufs}' (expected finite LUFS between -60.0 and 0.0)",
+                file=sys.stderr,
+            )
+            return 1
+        preferences["target_lufs"] = lufs_val
+    if args.projects_folder is not None:
+        preferences["projects_folder"] = args.projects_folder.strip()
+
     cfg["tools_root"] = str(tools_root)
     cfg["hf_cache"] = str(hf_cache)
     cfg["hardware"] = hw
     if providers:
         cfg["providers"] = providers
-    if args.configure or (not args.no_save_profile and (not resolve_config_path().exists() or args.install)):
-        save_config(cfg)
+    if preferences:
+        cfg["preferences"] = preferences
+    if has_config_flag or (not args.no_save_profile and (not resolve_config_path().exists() or args.install)):
+        if not args.no_save_profile or args.configure:
+            save_config(cfg)
 
     checks: list[dict[str, Any]] = []
 
@@ -764,8 +940,11 @@ def main(argv: list[str] | None = None) -> int:
     detected_local_image_endpoints = (
         detect_local_image_endpoints() if (args.probe_local_endpoints or args.configure) else []
     )
-    configured_providers = cfg.get("providers", {})
+    configured_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
     missing_providers = [k for k in ("image", "voice", "music", "sfx") if not configured_providers.get(k)]
+    saved_preferences = cfg.get("preferences") if isinstance(cfg.get("preferences"), dict) else {}
+    effective_preferences = get_preferences(cfg)
+    missing_preferences = [k for k in REQUIRED_PREFERENCE_KEYS if saved_preferences.get(k) in (None, "")]
     add(
         "providers:configured",
         len(missing_providers) == 0,
@@ -775,9 +954,17 @@ def main(argv: list[str] | None = None) -> int:
         required=False,
         fix=f"{doctor_cmd} --configure --image-provider host-agent --voice-provider local-kokoro --music-provider byo-audio --sfx-provider local-ai",
     )
+    add(
+        "preferences:configured",
+        len(missing_preferences) == 0,
+        json.dumps(saved_preferences)
+        if saved_preferences
+        else f"using shipped defaults ({DEFAULT_PREFERENCES['default_resolution']}, {DEFAULT_PREFERENCES['default_tier']}, {DEFAULT_PREFERENCES['default_fps']}fps)",
+        required=False,
+        fix=f"{doctor_cmd} --configure --default-resolution 1920x1080 --default-tier living --default-fps 24",
+    )
 
     # 7. Tool versions, version-change tracking, optional update check, and Annie's living tool-notes path
-    tool_notes_path = resolve_tool_notes_path(override=args.tool_notes_path or None)
     installed_versions = detect_installed_versions(hf_version_str, venv_info)
     prev_versions = cfg.get("last_seen_versions") or {}
     version_changes = diff_version_changes(prev_versions, installed_versions)
@@ -806,10 +993,13 @@ def main(argv: list[str] | None = None) -> int:
         "hardware": hw,
         "device_error": venv_info.get("device_error"),
         "providers": configured_providers,
+        "preferences": saved_preferences,
+        "effective_preferences": effective_preferences,
         "local_endpoints_probed": bool(args.probe_local_endpoints or args.configure),
         "detected_local_image_endpoints": detected_local_image_endpoints,
-        "needs_first_run_onboarding": len(missing_providers) > 0,
+        "needs_first_run_onboarding": len(missing_providers) > 0 or len(missing_preferences) > 0,
         "missing_providers": missing_providers,
+        "missing_preferences": missing_preferences,
         "packs": {
             "core": len(req_failed) == 0,
             "cleanplate": lama_ok,
